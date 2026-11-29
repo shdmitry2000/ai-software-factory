@@ -3,6 +3,7 @@
 #   PROJECT=... ZONE=... VM=... ./create-factory-vm.sh /path/to/bootstrap-ubuntu.sh
 set -euo pipefail
 source "$(dirname "$0")/env.sh"   # gcloud/docker config inside .factory-secrets
+gcp_require || exit 1                           # says which account must sign in again
 PROJECT=${PROJECT:-me-sb-dgcp-dpoc-pocyosh-pr}
 ZONE=${ZONE:-me-west1-a}
 VM=${VM:-factory-1}

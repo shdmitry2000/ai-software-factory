@@ -3,6 +3,8 @@
 #   bin/login.sh            ask for whatever is missing
 #   bin/login.sh --redo     ask again for everything
 #   bin/login.sh --check    report what is there, change nothing
+#   bin/login.sh --gcloud   Google Cloud only: sign in, or sign in again when Google asks
+#                           for the password (says which account; browser by default)
 #
 # Everything lands in <repo>/.factory-secrets/ (mode 700, files 600). The tools' own
 # config is pointed inside that folder too (GH_CONFIG_DIR, CLAUDE_CONFIG_DIR, and through
@@ -50,8 +52,12 @@ github_status() {
     && echo "github: ok ($who)" || { echo "github: token rejected"; return 1; }
 }
 gcloud_status() {
-  local who; who=$(gcloud auth list --filter=status:ACTIVE --format='value(account)' 2>/dev/null | head -1)
-  [ -n "$who" ] || { echo "gcloud: missing"; return 1; }
+  local st who; st=$(gcp_auth_state); who=${st#* }
+  case $st in
+    missing) echo "gcloud: missing"; return 1;;
+    reauth*) echo "gcloud: $who must sign in again (password or security key): bin/login.sh --gcloud"; return 1;;
+    error*)  echo "gcloud: $who cannot get a token"; return 1;;
+  esac
   gcloud projects describe "$PROJECT" --format='value(projectId)' >/dev/null 2>&1 \
     && echo "gcloud: ok ($who, $PROJECT)" || { echo "gcloud: $who cannot read $PROJECT"; return 1; }
 }
@@ -70,20 +76,37 @@ fi
 [ "$MODE" = --redo ] && rm -rf "$DIR/gh_token" "$DIR/claude_token" "$DIR/anthropic_api_key" "$DIR/gcloud" "$DIR/docker" "$DIR/gh" "$DIR/claude" "$DIR/home"
 
 # ---- Google Cloud ---------------------------------------------------------
-if ! gcloud_status >/dev/null 2>&1; then
-  choose "Google Cloud sign-in (project $PROJECT):" \
-    "Sign in with the browser (gcloud auth login + application-default login)" \
-    "Sign in on a machine without a browser (gcloud auth login --no-launch-browser)"
+gcloud_signin() {
+  local st who; st=$(gcp_auth_state); who=""
+  case $st in reauth*|error*) who=${st#* };; esac
   mkdir -p "$CLOUDSDK_CONFIG"
-  if [ "$REPLY" = 1 ]; then
-    gcloud auth login --update-adc
+  if [ -n "$who" ]; then
+    echo "Google Cloud: $who must sign in again (project $PROJECT)."
+    echo "Google asks for this account's password or security key."
+    choose "How:" \
+      "In the browser, as $who (recommended; also refreshes application-default credentials)" \
+      "Password prompt in this terminal (gcloud asks for $who's password)" \
+      "On a machine without a browser (prints a link to open elsewhere)"
+    case $REPLY in
+      1) gcloud auth login "$who" --update-adc --force;;
+      2) echo "Password for $who:"; gcloud auth print-access-token >/dev/null;;
+      3) gcloud auth login "$who" --no-launch-browser --update-adc --force;;
+    esac
   else
-    gcloud auth login --no-launch-browser --update-adc
+    choose "Google Cloud sign-in (project $PROJECT):" \
+      "Sign in with the browser (gcloud auth login + application-default login)" \
+      "Sign in on a machine without a browser (gcloud auth login --no-launch-browser)"
+    if [ "$REPLY" = 1 ]; then gcloud auth login --update-adc; else gcloud auth login --no-launch-browser --update-adc; fi
   fi
   gcloud config set project "$PROJECT" >/dev/null 2>&1
   gcloud config set compute/zone "${ZONE:-me-west1-a}" >/dev/null 2>&1
   gcloud_status || { echo "Google Cloud sign-in did not give access to $PROJECT; run again." >&2; exit 1; }
+}
+if [ "$MODE" = --gcloud ]; then
+  gcloud_status 2>/dev/null && exit 0
+  gcloud_signin; exit 0
 fi
+gcloud_status >/dev/null 2>&1 || gcloud_signin
 
 # ---- GitHub ---------------------------------------------------------------
 if ! github_status >/dev/null 2>&1; then

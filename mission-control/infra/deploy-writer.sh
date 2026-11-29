@@ -5,6 +5,7 @@
 set -euo pipefail
 source "$(dirname "$0")/../../bin/gcp/env.sh"   # gcloud/docker config inside .factory-secrets
 export CLOUDSDK_CORE_DISABLE_PROMPTS=1
+gcp_require || exit 1                           # says which account must sign in again
 PROJECT=${PROJECT:-me-sb-dgcp-dpoc-pocyosh-pr}
 REGION=${REGION:-me-west1}
 G="--project $PROJECT"

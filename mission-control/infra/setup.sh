@@ -3,6 +3,7 @@
 #   PROJECT=... REGION=... mission-control/infra/setup.sh
 set -euo pipefail
 source "$(dirname "$0")/../../bin/gcp/env.sh"   # gcloud/docker config inside .factory-secrets
+gcp_require || exit 1                           # says which account must sign in again
 export CLOUDSDK_CORE_DISABLE_PROMPTS=1   # a prompt would hang an unattended run
 PROJECT=${PROJECT:-me-sb-dgcp-dpoc-pocyosh-pr}
 REGION=${REGION:-me-west1}

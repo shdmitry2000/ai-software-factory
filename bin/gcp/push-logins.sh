@@ -6,6 +6,7 @@
 # Run bin/login.sh first. Tokens go over stdin, never on a command line.
 set -euo pipefail
 source "$(dirname "$0")/env.sh"   # gcloud/docker config inside .factory-secrets
+gcp_require || exit 1                           # says which account must sign in again
 ROOT=$(cd "$(dirname "$0")/../.." && pwd -P)
 PROJECT=${PROJECT:-me-sb-dgcp-dpoc-pocyosh-pr}
 ZONE=${ZONE:-me-west1-a}

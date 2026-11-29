@@ -6,6 +6,7 @@
 #   bin/gcp/console.sh            # env: CONSOLE_PORT=8080 ARCHON_PORT=3090
 set -euo pipefail
 source "$(dirname "$0")/env.sh"
+gcp_require || exit 1                           # says which account must sign in again
 PROJECT=${PROJECT:-me-sb-dgcp-dpoc-pocyosh-pr}
 ZONE=${ZONE:-me-west1-a}
 VM=${MAIN_VM:-factory-1}
