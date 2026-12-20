@@ -77,4 +77,16 @@ say "checks"
 set -a; [ -f /root/.factory-env ] && . /root/.factory-env; set +a
 cd /root/file-to-markdown-convertor
 archon doctor || echo "DOCTOR FAILED"
-archon forge check || echo "FORGE CHECK FAILED"
+# Every forge call the pack's stages make, plus workitem.label.added for label intake.
+cat > /root/.archon/forge-check-converter.json <<'JSON'
+{
+  "repo": { "host": "github.com", "path": "shdmitry2000/file-to-markdown-convertor" },
+  "operations": [
+    "actor.self", "workitem.view", "workitem.comments", "workitem.comment.upsert", "workitem.create", "workitem.close",
+    "workitem.assignee.add", "workitem.label.add", "workitem.label.remove", "workitem.label.added",
+    "pr.view", "pr.head", "pr.reviews", "pr.threads", "pr.review.submit", "pr.merge-state", "pr.merge", "pr.close",
+    "checks.state", "checks.logs", "checks.commit", "attachment.put"
+  ]
+}
+JSON
+archon forge check --data-file /root/.archon/forge-check-converter.json --json || echo "FORGE CHECK FAILED"
