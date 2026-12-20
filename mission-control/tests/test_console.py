@@ -1,4 +1,4 @@
-"""Console UI-0: access control, shell, health, overview data, live stream framing."""
+"""Console UI-0: access control, shell, health, the Flow home data, live stream framing."""
 from __future__ import annotations
 
 import os
@@ -56,12 +56,13 @@ def test_non_operator_is_refused_with_how_to_get_in(store):
     assert r.status_code == 403 and "mallory" in r.text and "factory-operators" in r.text
 
 
-def test_operator_sees_the_shell_and_overview(store):
+def test_operator_sees_the_shell_and_flow(store):
     r = client(store, ADMIN).get("/")
     assert r.status_code == 200
     for _, label, _ in SCREENS:
         assert f">{label}</a>" in r.text
-    assert "alice" in r.text and "compliance-1-local" in r.text and "compliance@local" in r.text
+    assert ">Flow</a>" in r.text and ">Overview</a>" not in r.text
+    assert "alice" in r.text and "compliance-1-local" in r.text and "factory-1" in r.text
     assert "Engine old-1 is silent" in r.text                    # needs-you list
     assert "PAYLOAD-MUST-NOT-RENDER" not in r.text               # payloads never reach the page
     assert 'sse-connect="/stream"' in r.text
@@ -76,12 +77,13 @@ def test_every_screen_answers_and_later_ones_name_their_step(store):
             assert stage in r.text, path
 
 
-def test_whoami_and_overview_api(store):
+def test_whoami_and_flow_api(store):
     c = client(store, ADMIN)
     assert c.get("/api/whoami").json()["name"] == "alice"
-    ov = c.get("/api/overview").json()
-    assert {e["engine"]: e["alive"] for e in ov["engines"]} == {"factory-1": True, "old-1": False}
-    assert any(p["kind"] == "engine.silent" for p in ov["needs"])
+    fl = c.get("/api/flow").json()
+    assert {a["name"]: a["state"] for a in fl["agents"] if a["kind"] == "engine"} == {"factory-1": "idle", "old-1": "silent"}
+    assert any(p["kind"] == "engine.silent" for p in fl["needs"])
+    assert set(fl["columns"]) == {"arrived", "waiting", "working", "done"}
 
 
 def test_dev_operator_only_when_no_peer_credentials(store):

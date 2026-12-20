@@ -599,3 +599,276 @@ def layout(spec, edges: list[dict]) -> dict:
                       "count": e["count"], "kind": e["kind"] + (" wired" if e.get("wired") else "")})
     height = top + max(rows, len(comps) * 1.5) * row_h + 10
     return {"nodes": list(nodes.values()), "lines": lines, "width": col_x[2] + w_type + 20, "height": int(height)}
+
+
+# ---------------------------------------------------------------------- flow (UI-7)
+# The home screen: every open issue and PR (and any run that belongs to neither) in one
+# of four columns, by where it is now: arrived, waiting (always with a reason), working,
+# done today. Derived on read from the projections, like the problems above.
+FLOW_AMBER_S = 15 * 60          # an arrived or waiting card turns amber after this
+FLOW_RED_S = 3600               # and red after this
+UNCLAIMED_S = 5 * 60            # an arrival nothing reacted to for this long is unclaimed
+ARRIVED_WINDOW_S = 24 * 3600    # older items nobody took are counted, not shown as cards
+CI_GRACE_S = 30 * 60            # a PR head with no check result yet: waiting on CI this long
+DONE_LIMIT = 12
+
+# reason → (label, counts as "on you")
+REASONS = {
+    "approval": ("on you", True), "failed": ("on you", True), "merge": ("on you", True),
+    "ci": ("on CI", False), "checks_failing": ("checks failing", False),
+    "agent": ("on an agent", False), "no_agent": ("no agent running", False),
+    "usage_limit": ("usage limit", False), "held": ("held", False), "paused": ("paused", False),
+}
+
+
+def _tone(age: float | None, *, waiting: bool = True) -> str:
+    if age is None or not waiting:
+        return "good"
+    return "bad" if age >= FLOW_RED_S else "warn" if age >= FLOW_AMBER_S else "good"
+
+
+def _short(s: float | None) -> str:
+    if s is None:
+        return ""
+    s = max(0, int(s))
+    return f"{s}s" if s < 120 else f"{s // 60} m" if s < 3600 else f"{s // 3600} h" if s < 172800 else f"{s // 86400} d"
+
+
+def _card(column: str, kind: str, product: str, number, title: str, since: str | None, at: datetime, *,
+          reason: str = "", detail: str = "", who: str = "", link: str = "", url: str = "",
+          stage: str = "", tone: str = "") -> dict:
+    a = age_s(since, at)
+    label, on_you = REASONS.get(reason, (reason, False))
+    return {"column": column, "kind": kind, "product": product, "number": number, "title": title or "",
+            "since": since or "", "age_s": a, "age": _short(a), "reason": reason, "reason_label": label,
+            "on_you": on_you, "detail": detail, "who": who, "link": link, "url": url, "stage": stage,
+            "tone": tone or _tone(a, waiting=column in ("arrived", "waiting"))}
+
+
+def _latest_attempts(store: StateStore, at: datetime) -> list[dict]:
+    return [r["chain"][-1] if r.get("chain") else r for r in runs(store, at)]
+
+
+def _run_stage(store: StateStore, run: dict) -> tuple[str, str]:
+    """The node a run is on now and the agent on it (the newest running node)."""
+    nodes = [n for n in store.query("nodes", where=[("run", "==", run.get("run"))])
+             if n.get("status") in ("running", "suspended")]
+    if not nodes:
+        return "", ""
+    n = max(nodes, key=lambda n: n.get("started_at") or "")
+    return n.get("node", ""), n.get("agent", "")
+
+
+def flow(store: StateStore, at: datetime, products_dir: Path | None = None) -> dict:
+    """The Flow screen's columns, summary counts, agents and services."""
+    since_day = day_start(at)
+    eng = engines(store, at)
+    held = {e.get("product") for e in eng if e.get("halted") or e.get("paused")}
+    held_all = any((e.get("halted") or e.get("paused")) and not e.get("product") for e in eng)
+    ags = [a for a in agents(store, at) if not a["retired"] and a.get("state") != "stopped"]
+    reports_ = {(r.get("product"), int(r.get("pr") or 0)): r for r in reports(store, at)}
+    modes: dict[str, str] = {}
+    if products_dir is not None:
+        try:
+            for p in products_mod.load_all(products_dir).values():
+                doc = store.get("products", p.name) or {}
+                modes[p.name] = products_mod.apply_effective(p, doc.get("effective")).compliance.mode
+        except Exception:
+            modes = {}
+    latest = _latest_attempts(store, at)
+    by_item: dict[str, dict] = {}
+    for r in latest:                                       # newest first: keep the newest run per item
+        if r.get("work_item"):
+            by_item.setdefault(r["work_item"], r)
+    cols: dict[str, list[dict]] = {"arrived": [], "waiting": [], "working": [], "done": []}
+    older_untaken = 0
+    used_runs: set[str] = set()
+
+    def from_run(r: dict, kind: str, product: str, number, title: str, url: str) -> dict | None:
+        """A card for an item whose newest run says where it is; None when the run is over."""
+        link = f"/runs/{r.get('run')}"
+        st = r.get("status")
+        if st == "running":
+            node, agent = _run_stage(store, r)
+            return _card("working", kind, product, number, title, r.get("started_at"), at, who=agent,
+                         stage=node or r.get("workflow", ""), detail=r.get("workflow", ""), link=link, url=url,
+                         tone="bad" if r.get("stuck") else "good")
+        if st == "paused":
+            why = r.get("waiting_for") or "other"
+            reason = {"approval": "approval", "ci": "ci", "usage_limit": "usage_limit"}.get(why, "paused")
+            return _card("waiting", kind, product, number, title, r.get("last_event_at"), at, reason=reason,
+                         detail=r.get("workflow", ""), link=link, url=url)
+        if st == "failed" and (age_s(r.get("ended_at"), at) or 0) < FAILED_WINDOW_S:
+            return _card("waiting", kind, product, number, title, r.get("ended_at"), at, reason="failed",
+                         detail=f"{r.get('failure_class') or 'failed'} at {r.get('failed_node') or '?'}",
+                         link=link, url=url)
+        return None
+
+    # issues
+    for w in store.query("workitems"):
+        if w.get("state") != "open":
+            continue
+        product, number, title, url = w.get("product", ""), w.get("number"), w.get("title", ""), w.get("url", "")
+        r = by_item.get(w.get("work_item") or "")
+        card = from_run(r, "issue", product, number, title, url) if r else None
+        if r:
+            used_runs.add(r.get("run", ""))
+        if card is None and (held_all or product in held):
+            card = _card("waiting", "issue", product, number, title, w.get("opened_at"), at, reason="held",
+                         detail="the engine is halted or paused", url=url)
+        if card is None and r is None:
+            a = age_s(w.get("opened_at"), at)
+            if a is not None and a > ARRIVED_WINDOW_S:
+                older_untaken += 1
+                continue
+            card = _card("arrived", "issue", product, number, title, w.get("opened_at"), at, url=url,
+                         detail="nothing has picked it up" if (a or 0) >= UNCLAIMED_S else "new",
+                         reason="unclaimed" if (a or 0) >= UNCLAIMED_S else "")
+        if card is not None:
+            cols[card["column"]].append(card)
+
+    # pull requests
+    busy = {}
+    for a in ags:
+        if a.get("state") == "busy":
+            for p in a.get("products") or []:
+                busy.setdefault(p, a.get("agent_id", ""))
+    reviewers = {p for a in ags if a.get("fresh") for p in a.get("products") or []}
+    covered = {p for a in ags for p in a.get("products") or []}       # silent ones too: they should be there
+    for x in store.query("pullrequests"):
+        product, number, title = x.get("product", ""), int(x.get("pr") or 0), x.get("title", "")
+        url, head = x.get("url", ""), x.get("head", "")
+        if x.get("state") != "open":
+            continue
+        rep = reports_.get((product, number))
+        reviewed = bool(rep) and rep.get("head") == head
+        cs = checks_summary(x)
+        since = x.get("head_time") or x.get("opened_at")
+        wants_review = modes.get(product, "advisory" if product in covered else "") == "advisory"
+        if wants_review and not reviewed:
+            if product in busy:
+                card = _card("working", "pr", product, number, title, since, at, who=busy[product],
+                             stage="compliance review", url=url)
+            elif product in reviewers:
+                card = _card("waiting", "pr", product, number, title, since, at, reason="agent",
+                             detail="compliance review of the new head", url=url)
+            else:
+                card = _card("waiting", "pr", product, number, title, since, at, reason="no_agent",
+                             detail="no compliance agent is running for this product", url=url, tone="bad")
+        elif cs["failed"]:
+            card = _card("waiting", "pr", product, number, title, since, at, reason="checks_failing",
+                         detail=", ".join(cs["failed"])[:120], url=url)
+        elif cs["state"] == "none" and (age_s(since, at) or 0) < CI_GRACE_S:
+            card = _card("waiting", "pr", product, number, title, since, at, reason="ci",
+                         detail="no check result for this head yet", url=url)
+        else:
+            bits = [f"checks {cs['passed']}/{cs['total']}" if cs["total"] else "no checks"]
+            if rep and reviewed:
+                bits.append(f"compliance {rep.get('status')}" + (f" · {rep['n_findings']} findings" if rep.get("n_findings") else ""))
+            card = _card("waiting", "pr", product, number, title, since, at, reason="merge",
+                         detail=" · ".join(bits), url=url)
+        cols[card["column"]].append(card)
+
+    # runs that belong to no open issue
+    for r in latest:
+        if r.get("run") in used_runs:
+            continue
+        card = from_run(r, "run", r.get("product") or "", r.get("run", "")[:8], r.get("workflow", ""), "")
+        if card is not None and (card["column"] == "working" or card["reason"] in ("approval", "ci", "usage_limit", "paused")):
+            cols[card["column"]].append(card)
+
+    # done today
+    done: list[dict] = []
+    for x in store.query("pullrequests"):
+        if x.get("state") in ("merged", "closed") and (x.get("closed_at") or "") >= since_day:
+            done.append(_card("done", "pr", x.get("product", ""), x.get("pr"), x.get("title", ""), x.get("closed_at"),
+                              at, reason=x["state"], url=x.get("url", ""), tone="good" if x["state"] == "merged" else ""))
+    for w in store.query("workitems"):
+        if w.get("state") == "closed" and (w.get("closed_at") or "") >= since_day:
+            done.append(_card("done", "issue", w.get("product", ""), w.get("number"), w.get("title", ""),
+                              w.get("closed_at"), at, reason="closed", url=w.get("url", "")))
+    for r in latest:
+        if r.get("status") in TERMINAL_STATES and (r.get("ended_at") or "") >= since_day:
+            done.append(_card("done", "run", r.get("product") or "", r.get("run", "")[:8], r.get("workflow", ""),
+                              r.get("ended_at"), at, reason=r["status"], link=f"/runs/{r.get('run')}",
+                              detail=r.get("took", ""), tone="bad" if r["status"] == "failed" else "good"))
+    for rep in reports_.values():
+        if (rep.get("reported_at") or "") >= since_day:
+            done.append(_card("done", "report", rep.get("product", ""), rep.get("pr"), rep.get("title", ""),
+                              rep.get("reported_at"), at, reason="reported", link="/compliance",
+                              detail=f"compliance {rep.get('status')}", tone="bad" if rep.get("status") == "error" else ""))
+    done.sort(key=lambda c: c["since"], reverse=True)
+    cols["done"] = done
+
+    cols["waiting"].sort(key=lambda c: (not c["on_you"], -(c["age_s"] or 0)))
+    cols["arrived"].sort(key=lambda c: -(c["age_s"] or 0))
+    cols["working"].sort(key=lambda c: -(c["age_s"] or 0))
+    working_agents = {c["who"] for c in cols["working"] if c["who"]}
+    probs = problems(store, at)
+    counts = {"on_you": sum(1 for c in cols["waiting"] if c["on_you"]), "waiting": len(cols["waiting"]),
+              "working": len(cols["working"]), "agents_busy": len(working_agents | set(busy.values())),
+              "arrived": len(cols["arrived"]),
+              "unclaimed": sum(1 for c in cols["arrived"] if c["reason"] == "unclaimed"),
+              "done": len(done), "problems": sum(1 for p in probs if not p.acked_by and p.severity != "info"),
+              "older_untaken": older_untaken}
+    return {"columns": cols, "done_more": max(0, len(done) - DONE_LIMIT), "counts": counts,
+            "needs": [p for p in probs if p.severity != "info" and not p.acked_by][:5],
+            "agents": _flow_agents(eng, ags, cols, at), "services": _flow_services(store, eng, at)}
+
+
+TERMINAL_STATES = ("completed", "failed", "cancelled")
+
+
+def _flow_agents(eng: list[dict], ags: list[dict], cols: dict, at: datetime) -> list[dict]:
+    """One row per engine and agent: its state now and what it works on."""
+    work: dict[str, list[str]] = {}
+    for c in cols["working"]:
+        if c["who"]:
+            work.setdefault(c["who"], []).append(f"{c['kind']} {c['number']} {c['stage']}".strip())
+    agent_ids = {a.get("agent_id", "") for a in ags}
+    steps = [f"{c['kind']} {c['number']} {c['stage']}" + (f" ({c['who']})" if c["who"] else "")
+             for c in cols["working"] if c["kind"] in ("issue", "run") and c["who"] not in agent_ids]
+    rows = []
+    for e in eng:
+        slots = e.get("slots") or {}
+        state = "silent" if not e["alive"] else "held" if (e.get("halted") or e.get("paused")) else \
+            "working" if slots.get("busy") else "idle"
+        now_ = [f"{slots.get('busy', 0)}/{slots.get('total', '?')} slots busy"] if slots else []
+        rows.append({"name": e.get("engine", ""), "kind": "engine", "state": state, "model": "",
+                     "where": e.get("product", "") or "", "now": "; ".join(now_ + (steps if len(eng) == 1 else [])),
+                     "ago": e["ago"]})
+    for a in ags:
+        st = a.get("state", "")
+        state = "silent" if not a["fresh"] else "working" if st == "busy" else st or "idle"
+        rows.append({"name": a.get("agent_id", ""), "kind": a.get("kind") or a.get("pool", ""), "state": state,
+                     "model": a.get("model", ""), "where": ", ".join(a.get("products") or []),
+                     "now": "; ".join(work.get(a.get("agent_id", ""), [])) or
+                            (f"last trigger {ago(a.get('last_trigger_at'), at)}" if a.get("last_trigger_at") else ""),
+                     "ago": a["ago"]})
+    order = {"working": 0, "held": 1, "silent": 2}
+    return sorted(rows, key=lambda r: (order.get(r["state"], 3), r["name"]))
+
+
+def _flow_services(store: StateStore, eng: list[dict], at: datetime) -> list[dict]:
+    """The pieces around the agents, each with its last sign of life."""
+    out = [{"name": f"bridge ({e.get('engine')})", "ok": e["alive"], "ago": e["ago"]} for e in eng]
+    seen = [r.get("git_seen_at") for r in store.query("repos") if r.get("git_seen_at")]
+    if seen:
+        last = max(seen)
+        out.append({"name": "git poller", "ok": (age_s(last, at) or 1e9) < GIT_STALE_S, "ago": ago(last, at)})
+    rules = store.get(*RULES_DOC) or {}
+    if rules.get("at"):
+        out.append({"name": "problem rules", "ok": (age_s(rules["at"], at) or 1e9) < RULES_SILENT_S,
+                    "ago": ago(rules["at"], at)})
+    top = store.query("events", order_by="received_at", descending=True, limit=1)
+    if top:
+        out.append({"name": "writer", "ok": (age_s(top[0].get("received_at"), at) or 1e9) < SILENT_S,
+                    "ago": ago(top[0].get("received_at"), at)})
+    return out
+
+
+def flow_products(store: StateStore) -> list[str]:
+    """Products that have issues, PRs or runs (the Flow screen's product filter)."""
+    names = {d.get("product") for c in ("workitems", "pullrequests") for d in store.query(c)}
+    names |= {r.get("product") for r in store.query("runs", order_by="started_at", descending=True, limit=RUN_LIMIT)}
+    return sorted(n for n in names if n)

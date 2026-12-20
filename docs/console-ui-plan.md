@@ -314,12 +314,23 @@ and tests call.
 
 Named UI-7, built before UI-4: it needs V4's stages and V5's asks, nothing from H.
 
+What the first build reads today, and what it waits for:
+
+- An issue is tied to its run by the run's `work_item` (CloudEvents `factoryworkitem`).
+  The old bridge never set it, so until V4's bridge does, every engine run shows as its
+  own card and issues stay in Arrived.
+- "On you" comes from runs paused for an approval (`run.paused`, `waiting_for: approval`),
+  runs that failed in the last day, and open PRs that are reviewed with their checks done
+  (waiting for the owner's merge). V5 adds the pack's asks.
+- Which PR a compliance agent is reviewing: while it reports `busy`, the product's
+  unreviewed PRs show as Working. The heartbeat does not name the PR yet (UI-7.5).
+
 | # | Step | Done when |
 |---|---|---|
 | UI-7.1 | Triggers record which deployment took each event (`trigger.claimed`); an event no one takes within 5 min is unclaimed | a PR that no trigger matches shows as unclaimed |
 | UI-7.2 | Queue backlog per trigger subscription (Pub/Sub undelivered count) on the deployment | two queued events show "1 ahead" on the second card |
-| UI-7.3 | Work item state and waiting reason derived on read in `console/views.py`: arrived, waiting (on you, on CI, on an agent, held), working, done today, each with its age | unit test per state and reason from fixture events |
-| UI-7.4 | Flow board and summary line at `/`, live over SSE; Overview's tiles fold into the summary line; nav says Flow | answering an ask moves its card from Waiting to Working within 2 s |
+| UI-7.3 ✅ | Work item state and waiting reason derived on read in `console/views.py` (`flow()`): arrived, waiting (on you, on CI, on an agent, held), working, done today, each with its age | unit test per state and reason from fixture events (`tests/test_flow.py`) |
+| UI-7.4 ◐ | Flow board and summary line at `/`, live over SSE; Overview's tiles fold into the summary line; nav says Flow | answering an ask moves its card from Waiting to Working within 2 s. Board, summary, agents table and services line built (2026-12-20, branch `ui7-flow`); the ask check waits for V5 |
 | UI-7.5 | Agent timeline: 2 h of segments from heartbeats with current work; services line (wake loop, poller, bridge, writer) | a build that ran 10:15–10:40 shows as one bar |
 | UI-7.6 | Age limits as a setting; a card waiting over the red limit opens a problem through the F7 rules | an ask left unanswered for 1 h opens a problem and an alert |
 
