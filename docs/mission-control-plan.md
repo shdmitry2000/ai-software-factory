@@ -139,7 +139,7 @@ UI-6): [console-ui-plan.md](console-ui-plan.md).
 | F4 | UI-1.1–1.2: Overview and Agents | factory-1 and the compliance container listed live | ✅ |
 | F5 | UI-1.3–1.4: Projects and Compliance | the converter's PRs with their reports and rules version | ✅ (products from `products/*.yaml` until Q1) |
 | F6 | UI-1.5: Runs history with retry chains | a rerun shows under its first attempt | ✅ |
-| F7 | Problem rules (failed step, stuck run, silent engine/agent) via Cloud Scheduler every 5 min + UI-1.6 Problems view | stopping the bridge opens "engine silent" within 5 min and it shows | ◐ Problems view live with rules derived on read (`console/views.py`); a forced failure showed and cleared 2026-11-21. Scheduled rules writing `problems/` (for alerts) still to do |
+| F7 | Problem rules (failed step, stuck run, silent engine/agent) on a schedule + UI-1.6 Problems view | stopping the bridge opens "engine silent" within 5 min and it shows | ✅ 2026-12-20: Cloud Scheduler → Pub/Sub `factory-rules-tick` → writer `/rules` every 2 min (org policy allows Pub/Sub targets only) writes `problems/` and alerts (Cloud Logging, `factory_alert=1`). Bridge stopped 11:00:38 → engine.silent opened + alert 11:04:07; restarted 11:07:29 → "Cleared" 11:08:07 |
 | F8 | Console in `rebuild.sh` (VM setup installs and starts it) | after a rebuild the console opens with all history | ☐ |
 
 ## Stage G — Work items through the tracker and code host ports (P2)
