@@ -1,6 +1,6 @@
 {% from "_macros.html" import act %}
 <p class="muted">Derived live from engines, agents, hosts, deployments, runs, git data and compliance reports (rules in <span class="mono">mission_control/console/views.py</span>). Acknowledging keeps a problem listed but takes it off “Needs you” until it happens again; resolving hides this occurrence.</p>
-<p class="muted">Scheduled check (Cloud Scheduler → writer, every 2 min; opens and clears problems, alerts on new warnings and criticals):
+<p class="muted">Scheduled check (Cloud Scheduler → Pub/Sub tick → writer /rules, every 2 min; opens and clears problems, alerts on new warnings and criticals):
   {% if rules.ran %}<b class="{{ 'bad' if rules.late else 'ok' }}">last ran {{ rules.ago }}</b> · {{ rules.last.open }} open{% else %}<b>not run yet</b>{% endif %}</p>
 <section class="card">
   {% for p in problems %}

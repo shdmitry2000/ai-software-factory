@@ -1,6 +1,7 @@
 """Scheduled problem rules (plan F7): open and clear problems, and alert on new ones.
 
-Cloud Scheduler calls the writer's `POST /rules` every 2 minutes. `check()` runs the
+Cloud Scheduler publishes a tick on `factory-rules-tick` every 2 minutes; its push
+subscription calls the writer's `POST /rules`. `check()` runs the
 console's rules (`views.rule_problems`) over the store, compares them with the open
 problems in the `problems` collection and, for each difference, publishes an event:
 

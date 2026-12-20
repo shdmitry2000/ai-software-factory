@@ -404,7 +404,7 @@ def rule_problems(store: StateStore, at: datetime, spec_hosts: set[str] | None =
     if rules and rules.get("at") and (age_s(rules["at"], at) or 0) >= RULES_SILENT_S:
         out.append(Problem("warning", "rules.silent", "The scheduled problem check has stopped",
                            f"last ran {ago(rules['at'], at)}; problems still show here, but no alerts go out "
-                           "(Cloud Scheduler job factory-problem-rules → writer /rules)",
+                           "(Cloud Scheduler job factory-problem-rules → topic factory-rules-tick → writer /rules)",
                            "/problems", rules["at"], "scheduler"))
     return out
 

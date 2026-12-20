@@ -6,7 +6,7 @@ redelivery rewrites the same document) and answered 204. An invalid one is answe
 Pub/Sub retries it and, after the subscription's max attempts, moves it to the dead-letter
 topic, where it shows up as a problem instead of disappearing.
 
-`POST /rules` (Cloud Scheduler, every 2 minutes) runs the scheduled problem rules
+`POST /rules` (Cloud Scheduler → Pub/Sub topic factory-rules-tick → push, every 2 minutes) runs the scheduled problem rules
 (`mission_control/alerts.py`, plan F7): it needs a bus and a notifier as well.
 
 Run locally:

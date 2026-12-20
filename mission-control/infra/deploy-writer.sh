@@ -56,20 +56,30 @@ gcloud pubsub subscriptions add-iam-policy-binding factory-events-writer $G \
 
 say "scheduled problem rules (every 2 min)"
 # The rules publish problem.opened/resolved on factory-events and alert through the
-# notifier (Cloud Logging lines labelled factory_alert=1). The scheduler signs its
-# calls as the writer's service account, the only invoker of the service.
+# notifier (Cloud Logging lines labelled factory_alert=1). The org policy allows Cloud
+# Scheduler to target Pub/Sub only, so: scheduler → topic factory-rules-tick → push
+# subscription → POST $URL/rules, signed as the writer's service account (like events).
 gcloud services enable cloudscheduler.googleapis.com $G >/dev/null
 gcloud pubsub topics add-iam-policy-binding factory-events $G \
   --member "serviceAccount:$WRITER_SA" --role roles/pubsub.publisher >/dev/null
+gcloud pubsub topics describe factory-rules-tick $G >/dev/null 2>&1 ||
+  gcloud pubsub topics create factory-rules-tick $G >/dev/null
+TICK_ARGS=(--push-endpoint "$URL/rules" --push-auth-service-account "$WRITER_SA"
+  --ack-deadline 60 --message-retention-duration 10m --min-retry-delay 30s --max-retry-delay 120s)
+if gcloud pubsub subscriptions describe factory-rules-tick-writer $G >/dev/null 2>&1; then
+  gcloud pubsub subscriptions update factory-rules-tick-writer $G "${TICK_ARGS[@]}" >/dev/null
+else
+  gcloud pubsub subscriptions create factory-rules-tick-writer $G --topic factory-rules-tick \
+    --expiration-period never "${TICK_ARGS[@]}" >/dev/null
+fi
 SCHED_REGION=${SCHED_REGION:-$REGION}
 JOB_ARGS=(--location "$SCHED_REGION" --schedule "*/2 * * * *" --time-zone Etc/UTC
-  --uri "$URL/rules" --http-method POST --oidc-service-account-email "$WRITER_SA" --oidc-token-audience "$URL"
-  --attempt-deadline 60s --max-retry-attempts 0)
+  --topic factory-rules-tick --message-body '{"tick":"problem-rules"}')
 if gcloud scheduler jobs describe factory-problem-rules $G --location "$SCHED_REGION" >/dev/null 2>&1; then
-  gcloud scheduler jobs update http factory-problem-rules $G "${JOB_ARGS[@]}" >/dev/null
+  gcloud scheduler jobs update pubsub factory-problem-rules $G "${JOB_ARGS[@]}" >/dev/null
 else
-  gcloud scheduler jobs create http factory-problem-rules $G "${JOB_ARGS[@]}" >/dev/null
+  gcloud scheduler jobs create pubsub factory-problem-rules $G "${JOB_ARGS[@]}" >/dev/null
 fi
-echo "factory-problem-rules in $SCHED_REGION → $URL/rules"
+echo "factory-problem-rules in $SCHED_REGION → factory-rules-tick → $URL/rules"
 
 say "done"
