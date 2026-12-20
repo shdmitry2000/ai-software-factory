@@ -9,6 +9,11 @@ Status: 2026-11-21. UI-0 to UI-3 done and live on factory-1 (`bin/gcp/console.sh
 Data and events: [mission-control-design.md](mission-control-design.md). Build steps
 are below and mirrored in [mission-control-plan.md](mission-control-plan.md) (Stage F).
 
+Design canvas for the next screens (2026-12-20): V5 asks, answer an ask, settings by
+PR and hold; UI-4 run detail; UI-5 workflows and node conversation; UI-6 memories and
+prompts: <https://claude.ai/artifact/Hkiy7Lw9uX3WfYsPwRB7QW> (private to the owner
+until shared).
+
 ## 1. Goals
 
 1. **See everything at a glance**: products, agents, running and past runs, problems,
