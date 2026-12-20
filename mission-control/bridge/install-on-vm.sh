@@ -25,8 +25,15 @@ echo "==> venv"
 [ -x "$VENV/bin/python" ] || uv venv -q "$VENV"
 uv pip install -q --python "$VENV/bin/python" -e "$SRC/mission-control[pubsub,firestore,console]"
 
-PIN=$(basename "$(ls -dt "$HOME"/.cache/factory/archon/*/ 2>/dev/null | head -1)" 2>/dev/null || true)
-echo "==> config $CONF (engine $ENGINE, product $PRODUCT, archon ${PIN:0:8})"
+# Archon 0.20 (Stage V) is a release binary; the old pin lives on only where it is still installed.
+ARCHON_BIN=$(command -v archon || echo /usr/local/bin/archon)
+PIN=""
+if [ ! -x /usr/local/bin/archon ]; then
+  PIN=$(basename "$(ls -dt "$HOME"/.cache/factory/archon/*/ 2>/dev/null | head -1)" 2>/dev/null || true)
+fi
+VER=""
+[ -n "$PIN" ] || VER=$("$ARCHON_BIN" --version 2>/dev/null || true)   # no pipe: archon exits on EPIPE
+echo "==> config $CONF (engine $ENGINE, product $PRODUCT, archon ${PIN:0:8}${VER%%$'\n'*})"
 cat > "$CONF" <<YAML
 ports:
   engine:
@@ -36,6 +43,8 @@ ports:
     product: $PRODUCT
     pin: "$PIN"
     app_dir: $HOME/$PRODUCT
+    archon_home: $HOME/.archon
+    archon_bin: $ARCHON_BIN
   bus:
     adapter: pubsub
     project: $PROJECT

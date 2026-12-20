@@ -290,6 +290,7 @@ and is linked per run. Full plan: [console-ui-plan.md](console-ui-plan.md).
 | `products/{product}` | settings: the file's seed + console overrides (newest per field), effective values, change history | writer | running (UI-2) |
 | `problems/{id}` | open/resolved problems written by the scheduled rules: severity, title, occurrence (`since`), opened/resolved times, occurrences, alerted | writer (`problem.opened` / rule `problem.resolved`) | running (F7); the console still derives the live list on read, this is the record and the alert state |
 | `problem_rules/latest` | when the scheduled rules last ran and what they changed | writer `/rules` | running (F7) |
+| `asks/{engine}:{ask}` | a decision a run left for an operator: question, options, recommendation; then how it closed | `ask.opened`, `ask.closed` (bridge reads Archon 0.20's asks table) | V4; the console's Asks screen reads it in V5 |
 | `problem_states/{id}` | operator acknowledgement / resolution per problem occurrence | writer | running (UI-2) |
 | `work_items/{id}` | issue → laps → PR → merge path | writer | planned (G) |
 | `runs/{run}/messages/{seq}` | agent-to-agent messages (holdouts: metadata) | writer | planned (S) |

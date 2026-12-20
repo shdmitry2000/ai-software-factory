@@ -78,3 +78,20 @@ def test_engine_heartbeat_keeps_latest():
     eng = s.get(ENGINES, "factory-1")
     assert eng["last_heartbeat"] == "2026-11-15T12:00:00Z" and eng["halted"] is False
     assert eng["slots"]["busy"] == 1 and eng["bridge_cursor"] == "16"
+
+
+def test_asks_projection_open_then_closed_in_any_order(tmp_path):
+    from mission_control.projections import ASKS
+    from test_archon_engine import _ask, _db_020
+    from mission_control.adapters.engine.archon import ArchonEngine
+    db = _db_020(tmp_path)
+    _ask(db, "a1", answer={"decision": "warm-cache"})
+    events = [e for e in ArchonEngine(str(db), engine="factory-1", graph_loader=lambda r: None,
+                                      asks_every_s=0).events_since("o:160")[0]]
+    for order in (events, list(reversed(events))):
+        store = MemoryStore()
+        for ev in order:
+            project(ev, store)
+        doc = store.get(ASKS, "factory-1:a1")
+        assert doc["status"] == "closed" and doc["option"] == "warm-cache"
+        assert doc["question"].startswith("Keep the 5 s") and doc["item"] == "issue-7"

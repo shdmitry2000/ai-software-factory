@@ -34,14 +34,14 @@ def test_publishes_every_event_then_nothing(tmp_path):
     assert b.step() == 10 and b.step() == 6 and b.step() == 0
     events = drain(bus)
     assert len(events) == 16 and len({e["id"] for e in events}) == 16
-    assert store.get(ENGINES, "factory-1")["bridge_cursor"] == "16"
+    assert store.get(ENGINES, "factory-1")["bridge_cursor"] == "o:16"
 
 
 def test_restart_resumes_from_saved_cursor(tmp_path):
     bus, store, engine = setup(tmp_path)
     Bridge(engine, bus, store, name="factory-1", batch=10).step()          # 10 out, then "crash"
     again = Bridge(engine, bus, store, name="factory-1", batch=10)          # a rebuilt engine
-    assert again.cursor == "10"
+    assert again.cursor == "o:10"
     while again.step():
         pass
     ids = [e["id"] for e in drain(bus)]
@@ -62,7 +62,7 @@ def test_heartbeat_carries_cursor_and_is_valid(tmp_path):
     b.step()
     assert b.beat() is True and b.beat() is False                           # once per interval
     [hb] = [e for e in drain(bus) if e["type"] == "dev.factory.engine.heartbeat"]
-    assert hb["data"]["bridge_cursor"] == "16" and validate(hb) == []
+    assert hb["data"]["bridge_cursor"] == "o:16" and validate(hb) == []
 
 
 def test_invalid_event_is_dropped_not_blocking(tmp_path):

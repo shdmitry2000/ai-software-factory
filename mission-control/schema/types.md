@@ -16,8 +16,10 @@ new version (`…v2`), never an edit.
 | `dev.factory.run.completed` | `run/{run}` | finished; `data.outcome` is the workflow's verdict | `workflow_completed` |
 | `dev.factory.run.failed` | `run/{run}` | stopped on an error; `data.failure_class` | `workflow_failed` |
 | `dev.factory.run.cancelled` | `run/{run}` | cancelled by a person or the engine | `workflow_cancelled` |
-| `dev.factory.run.paused` | `run/{run}` | waiting (CI, usage limit, approval) | run status `paused` |
-| `dev.factory.run.resumed` | `run/{run}` | resumed; `data.attempt` incremented | resumed segment |
+| `dev.factory.run.paused` | `run/{run}` | waiting (CI, usage limit, approval) | `wait_started`, `operator_paused` (0.20) |
+| `dev.factory.run.resumed` | `run/{run}` | resumed; `data.attempt` incremented | `workflow_unpaused`, `workflow_resumed` (0.20) |
+| `dev.factory.ask.opened` | `item/{item}/ask/{ask}` | a completed run left a decision for an operator | `remote_agent_item_asks` row (0.20) |
+| `dev.factory.ask.closed` | `item/{item}/ask/{ask}` | the ask was answered, withdrawn or replaced | the row's `closed_as` (0.20) |
 | `dev.factory.run.abandoned` | `run/{run}` | the scheduler gave up on a silent run | factory scheduler sweep |
 | `dev.factory.run.lost` | `run/{run}` | the engine vanished while it ran | mission control (heartbeat stopped) |
 | `dev.factory.graph.declared` | `run/{run}` | the run's nodes and edges | workflow definition at start |
@@ -42,7 +44,7 @@ new version (`…v2`), never an edit.
 
 | Type | Subject | Meaning | Source today |
 |---|---|---|---|
-| `dev.factory.engine.heartbeat` | `engine/{engine}` | alive; slots, halted/paused, pin, bridge cursor | bridge, every 60 s |
+| `dev.factory.engine.heartbeat` | `engine/{engine}` | alive; slots, halted/paused (`archon hold`), Archon and pack versions, open asks, bridge cursor | bridge, every 60 s |
 | `dev.factory.engine.registered` | `engine/{engine}` | a machine asked to join | join agent (P3) |
 | `dev.factory.engine.approved` | `engine/{engine}` | the owner approved it | dashboard (P3) |
 | `dev.factory.engine.revoked` | `engine/{engine}` | its token was revoked | dashboard (P3) |

@@ -451,7 +451,27 @@
         "base_branch": {
           "type": "string",
           "maxLength": 200,
-          "description": "N1: the branch the engine's next lap starts from (.factory/base_branch, from the console setting)"
+          "description": "the branch changes land on (.archon/config.yaml worktree.baseBranch; before V4 .factory/base_branch)"
+        },
+        "archon_version": {
+          "type": "string",
+          "maxLength": 40,
+          "description": "V4: Archon release the engine runs, e.g. 0.20.2"
+        },
+        "pack": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "V4: the factory pack and its tag, e.g. dynamous-community/archon-software-factory@v0.20.2"
+        },
+        "held_items": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "V4: items under an item-scope `archon hold`"
+        },
+        "asks_open": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "V4: asks waiting for an operator"
         }
       }
     },
@@ -1828,6 +1848,150 @@
         "rate_reset": {
           "type": "string",
           "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T"
+        }
+      }
+    },
+    "ask.opened": {
+      "type": "object",
+      "required": [
+        "ask_id",
+        "item",
+        "workflow",
+        "question",
+        "options"
+      ],
+      "additionalProperties": false,
+      "description": "A decision a completed run left for an operator (Archon 0.20 item ask). Answer it with `archon workflow answer`.",
+      "properties": {
+        "ask_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "item": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "the item's key, e.g. issue-12"
+        },
+        "project": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "workflow": {
+          "type": "string"
+        },
+        "position": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "question": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "context": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "options": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "id"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "maxLength": 200
+              },
+              "does": {
+                "type": "string",
+                "maxLength": 4000
+              },
+              "cost": {
+                "type": "string",
+                "maxLength": 4000
+              }
+            }
+          }
+        },
+        "recommendation": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "properties": {
+            "option": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "why": {
+              "type": "string",
+              "maxLength": 4000
+            }
+          }
+        },
+        "artifacts": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 500
+          }
+        }
+      }
+    },
+    "ask.closed": {
+      "type": "object",
+      "required": [
+        "ask_id",
+        "item",
+        "closed_as"
+      ],
+      "additionalProperties": false,
+      "description": "An ask was answered, withdrawn, or replaced by a later run's asks.",
+      "properties": {
+        "ask_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "item": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "project": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "workflow": {
+          "type": "string"
+        },
+        "closed_as": {
+          "enum": [
+            "answered",
+            "withdrawn",
+            "replaced",
+            "other"
+          ]
+        },
+        "option": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "the option the answer chose"
+        },
+        "answer": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "via": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "by": {
+          "type": "string",
+          "maxLength": 200
         }
       }
     }

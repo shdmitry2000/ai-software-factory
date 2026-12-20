@@ -32,6 +32,7 @@ COMMANDS, DEPLOYMENTS = "commands", "deployments"
 PRODUCTS, PROBLEM_STATES, PROBLEMS = "products", "problem_states", "problems"
 HOSTS = "hosts"
 PULLREQUESTS, WORKITEMS, REPOS = "pullrequests", "workitems", "repos"
+ASKS = "asks"
 CHECK_HEADS = 5
 DIGEST_HISTORY = 5
 REPORT_FIELDS = ("product", "pr", "change", "head", "base", "title", "mode", "status", "rules",
@@ -127,11 +128,13 @@ def _apply_engine(doc: dict | None, ev: Event) -> dict:
     d, t, data = _base(doc, engine=ev.get("factoryengine")), ev["time"], ev.get("data", {})
     if t >= (d.get("last_heartbeat") or ""):
         d["last_heartbeat"] = t
-        for k in ("slots", "halted", "paused", "archon_pin", "sandbox", "product", "base_branch"):
+        for k in ("slots", "halted", "paused", "archon_pin", "archon_version", "pack", "held_items",
+                  "asks_open", "sandbox", "product", "base_branch"):
             if k in data:
                 d[k] = data[k]
-        if "base_branch" not in data:
-            d.pop("base_branch", None)
+        for k in ("base_branch", "archon_pin"):         # gone from the beat: gone from the engine
+            if k not in data:
+                d.pop(k, None)
     return d
 
 
@@ -372,6 +375,28 @@ def _apply_repo(doc: dict | None, ev: Event, kind: str) -> dict:
     return d
 
 
+def _apply_ask(doc: dict | None, ev: Event, kind: str) -> dict:
+    """asks/{engine}:{ask}: the question while open, then how it closed. Out-of-order safe:
+    a close that arrives first keeps its status when the open arrives."""
+    d = _base(doc, engine=ev.get("factoryengine"), run=ev.get("factoryrun"), product=ev.get("factoryproduct"))
+    data = ev.get("data") or {}
+    for k in ("ask_id", "item", "project", "workflow"):
+        if data.get(k):
+            d[k] = data[k]
+    if kind == "ask.opened":
+        for k in ("question", "context", "options", "recommendation", "artifacts", "position"):
+            if k in data:
+                d[k] = data[k]
+        d["opened_at"] = ev["time"]
+        d.setdefault("status", "open")
+    else:
+        for k in ("closed_as", "option", "answer", "via", "by"):
+            if k in data:
+                d[k] = data[k]
+        d["status"], d["closed_at"] = "closed", ev["time"]
+    return d
+
+
 def _apply_problem(doc: dict | None, ev: Event, kind: str) -> dict:
     """problems/{id}: what the scheduled rules (F7) last said about a problem: open with
     its title, severity and occurrence, or resolved. Older events never undo newer ones."""
@@ -462,6 +487,13 @@ def project(ev: Event, store: StateStore) -> list[str]:
         key = compliance_key(data["product"], data["number"])
         store.update(WORKITEMS, key, lambda doc: _apply_workitem(doc, ev, kind))
         return [f"{WORKITEMS}/{key}"]
+    if kind in ("ask.opened", "ask.closed"):
+        aid = (ev.get("data") or {}).get("ask_id")
+        if not aid:
+            return []
+        key = f"{ev.get('factoryengine', '')}:{aid}"
+        store.update(ASKS, key, lambda doc: _apply_ask(doc, ev, kind))
+        return [f"{ASKS}/{key}"]
     if kind in ("branch.pushed", "branch.deleted", "codehost.polled"):
         name = (ev.get("data") or {}).get("product")
         if not name:

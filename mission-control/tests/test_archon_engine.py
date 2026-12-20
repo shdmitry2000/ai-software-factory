@@ -103,7 +103,7 @@ def test_engine_reads_with_a_cursor(tmp_path):
     first, cur = eng.events_since("", limit=10)
     rest, cur2 = eng.events_since(cur, limit=100)
     none, cur3 = eng.events_since(cur2)
-    assert len(first) == 10 and len(rest) == 6 and none == [] and cur3 == cur2 == "16"
+    assert len(first) == 10 and len(rest) == 6 and none == [] and cur3 == cur2 == "o:16"
     assert len({e["id"] for e in first + rest}) == 16
 
 
@@ -140,3 +140,167 @@ def test_archon_020_times_and_failure_kinds():
     assert failed["failure_class"] == "schema_unmet" and failed["summary"] == "verdict missing"
     run_failed = [e for e in events if e["type"] == "dev.factory.run.failed"][0]["data"]
     assert run_failed["failure_class"] == "schema_unmet" and run_failed["failed_node"] == "merge-gate"
+
+
+def _db_020(tmp_path, archived: int = 5) -> Path:
+    """The probe run in Archon 0.20's layout: event_order, the first `archived` events moved to
+    the archive table, plus asks, items and holds tables."""
+    db = tmp_path / "archon020.db"
+    con = sqlite3.connect(db)
+    run_cols = [k for k in FIXTURE["runs"][0] if k != "_rowid"]
+    cols = "id, workflow_run_id, event_order, event_type, step_index, step_name, data, created_at"
+    con.execute(f"create table remote_agent_workflow_runs ({', '.join(run_cols)})")
+    con.execute(f"create table remote_agent_workflow_events ({cols})")
+    con.execute(f"create table remote_agent_workflow_event_archive ({cols})")
+    con.execute("create table remote_agent_items (id, project_key, key, created_at, title)")
+    con.execute("create table remote_agent_item_asks (id, item_id, run_id, workflow_name, position, ask, "
+                "created_at, closed_as, answer, closed_at, closed_via, closed_by_declared)")
+    con.execute("create table remote_agent_holds (id, scope, project_key, item_id, set_by, set_at, reason)")
+    con.execute("create table remote_agent_install_hold (id, set_by, set_at, reason, set_id)")
+    for r in FIXTURE["runs"]:
+        con.execute(f"insert into remote_agent_workflow_runs values ({','.join('?' * len(run_cols))})",
+                    [r[c] for c in run_cols])
+    for n, r in enumerate(ROWS, start=1):
+        table = "remote_agent_workflow_event_archive" if n <= archived else "remote_agent_workflow_events"
+        con.execute(f"insert into {table} values (?,?,?,?,?,?,?,?)",
+                    (r["id"], r["workflow_run_id"], n * 10, r["event_type"], None, None, r["data"],
+                     r["created_at"] + ".125"))
+    con.execute("insert into remote_agent_items values ('it-1','github.com/o/conv','issue-7','2026-12-20 10:00:00','t')")
+    con.commit()
+    con.close()
+    return db
+
+
+ASK = {"question": "Keep the 5 s stall limit for cold Docling loads?",
+       "context": "Cold loads stall longer than 5 s on factory-1.",
+       "options": [{"id": "raise-limit", "does": "Raise the limit to 30 s", "cost": "slower failure"},
+                   {"id": "warm-cache", "does": "Warm the cache before tests"}],
+       "recommendation": {"option": "warm-cache", "why": "keeps the guard strict"},
+       "artifacts": [{"type": "archon_artifact", "run_id": "r", "path": "plan.md"}]}
+
+
+def _ask(db: Path, aid: str, **close) -> None:
+    con = sqlite3.connect(db)
+    con.execute("insert into remote_agent_item_asks (id, item_id, run_id, workflow_name, position, ask, created_at) "
+                "values (?, 'it-1', 'c9df0151-50ff-45b9-8b7d-88401e928fd5', 'plan', 0, ?, datetime('now'))",
+                (aid, json.dumps(ASK)))
+    con.commit()
+    con.close()
+    if close:
+        _close(db, aid, **close)
+
+
+def _close(db: Path, aid: str, closed_as: str = "answered", answer: dict | None = None) -> None:
+    con = sqlite3.connect(db)
+    con.execute("update remote_agent_item_asks set closed_as=?, answer=?, closed_at=datetime('now'), "
+                "closed_via='cli', closed_by_declared='owner' where id=?",
+                (closed_as, json.dumps(answer) if answer else None, aid))
+    con.commit()
+    con.close()
+
+
+def test_020_cursor_spans_archive_and_resets_an_old_rowid(tmp_path):
+    eng = ArchonEngine(str(_db_020(tmp_path)), engine="factory-1", graph_loader=lambda run: None)
+    first, cur = eng.events_since("1234", limit=10)        # a rowid cursor from the old pin
+    rest, cur2 = eng.events_since(cur, limit=100)
+    none, cur3 = eng.events_since(cur2)
+    assert (len(first), len(rest), none) == (10, 6, [])
+    assert cur == "o:100" and cur3 == cur2 == "o:160"
+    assert [e["id"] for e in first + rest] == [f"archon:{r['id']}" for r in ROWS]   # in event_order
+    assert {e["id"]: validate(e) for e in first + rest if validate(e)} == {}
+
+
+def test_020_asks_open_then_close_once_each(tmp_path):
+    db = _db_020(tmp_path)
+    _ask(db, "ask-open")
+    _ask(db, "ask-done", answer={"decision": "warm-cache", "text": "warm it in CI"})
+    eng = ArchonEngine(str(db), engine="factory-1", product="conv", graph_loader=lambda run: None,
+                       asks_every_s=0)
+    events, cur = eng.events_since("o:160")
+    asks = [e for e in events if ".ask." in e["type"]]
+    assert {e["id"]: validate(e) for e in asks if validate(e)} == {}
+    assert sorted(e["id"] for e in asks) == ["archon:ask-closed-ask-done", "archon:ask-opened-ask-done",
+                                             "archon:ask-opened-ask-open"]
+    opened = next(e for e in asks if e["id"] == "archon:ask-opened-ask-open")
+    assert opened["subject"] == "item/issue-7/ask/ask-open"
+    assert opened["data"]["recommendation"] == {"option": "warm-cache", "why": "keeps the guard strict"}
+    assert [o["id"] for o in opened["data"]["options"]] == ["raise-limit", "warm-cache"]
+    assert opened["data"]["artifacts"] == ["plan.md"] and opened["data"]["project"] == "github.com/o/conv"
+    closed = next(e for e in asks if e["id"] == "archon:ask-closed-ask-done")["data"]
+    assert closed["option"] == "warm-cache" and closed["answer"] == "warm it in CI" and closed["by"] == "owner"
+
+    assert eng.events_since(cur)[0] == []                  # nothing changed: nothing sent
+    _close(db, "ask-open", closed_as="withdrawn")
+    again = eng.events_since(cur)[0]
+    assert [e["id"] for e in again] == ["archon:ask-closed-ask-open"]
+    assert again[0]["data"]["closed_as"] == "withdrawn"
+
+
+def test_020_asks_are_read_at_most_every_interval(tmp_path):
+    db = _db_020(tmp_path)
+    eng = ArchonEngine(str(db), engine="factory-1", graph_loader=lambda run: None, asks_every_s=3600)
+    eng.events_since("o:160")
+    _ask(db, "ask-late")
+    assert eng.events_since("o:160")[0] == []
+
+
+def test_020_heartbeat_holds_asks_versions_and_base(tmp_path):
+    db = _db_020(tmp_path)
+    _ask(db, "ask-open")
+    con = sqlite3.connect(db)
+    con.execute("insert into remote_agent_holds values ('h1','item','github.com/o/conv','it-1','me','now','x')")
+    con.commit()
+    con.close()
+    home = tmp_path / "home"
+    receipt = home / "plugins" / "installed" / "dynamous-community" / "archon-software-factory" / "receipt.json"
+    receipt.parent.mkdir(parents=True)
+    receipt.write_text(json.dumps({"id": "dynamous-community/archon-software-factory", "tag": "v0.20.2"}))
+    fake = tmp_path / "archon"
+    fake.write_text("#!/bin/sh\necho 'Archon CLI v0.20.2'\necho '  Platform: linux-x64'\n")
+    fake.chmod(0o755)
+    app = tmp_path / "app"
+    (app / ".archon").mkdir(parents=True)
+    (app / ".archon" / "config.yaml").write_text("worktree:\n  baseBranch: develop\n")
+    eng = ArchonEngine(str(db), engine="factory-1", product="conv", app_dir=str(app), archon_home=str(home),
+                       archon_bin=str(fake))
+    hb = eng.heartbeat()
+    assert validate(hb) == []
+    d = hb["data"]
+    assert (d["halted"], d["paused"], d["held_items"], d["asks_open"]) == (False, False, 1, 1)
+    assert d["archon_version"] == "0.20.2" and d["pack"] == "dynamous-community/archon-software-factory@v0.20.2"
+    assert d["base_branch"] == "develop" and "archon_pin" not in d
+
+    con = sqlite3.connect(db)
+    con.execute("insert into remote_agent_install_hold values ('install','me','now','maintenance','s1')")
+    con.execute("insert into remote_agent_holds values ('h2','project','github.com/o/conv',null,'me','now','x')")
+    con.commit()
+    con.close()
+    d = eng.heartbeat()["data"]
+    assert d["halted"] and d["paused"]
+
+
+def test_020_pauses_and_resumes_map_to_run_events():
+    run_id = ROWS[0]["workflow_run_id"]
+    base = {"workflow_run_id": run_id, "created_at": "2026-12-20 12:00:00.500"}
+    rows = [{**base, "id": "w1", "event_type": "wait_started", "data": json.dumps({"kind": "checks"})},
+            {**base, "id": "w2", "event_type": "workflow_unpaused", "data": "{}"},
+            {**base, "id": "w3", "event_type": "wait_started", "data": json.dumps({"kind": "attention"})},
+            {**base, "id": "w4", "event_type": "operator_paused", "data": json.dumps({"requested": {"by": "me"}})},
+            {**base, "id": "w5", "event_type": "node_retry_scheduled", "data": "{}"}]
+    events, skipped = to_events(RUNS, rows, engine="factory-1", graph_loader=lambda run: None)
+    assert {e["id"]: validate(e) for e in events if validate(e)} == {}
+    assert [(e["type"].split(".", 2)[2], e["data"].get("waiting_for")) for e in events] == [
+        ("run.paused", "ci"), ("run.resumed", None), ("run.paused", "approval"), ("run.paused", "other")]
+    assert skipped == {"node_retry_scheduled": 1}
+
+
+def test_graph_matches_the_pack_workflow_name(tmp_path):
+    src = tmp_path / "source"
+    (src / "workflows").mkdir(parents=True)
+    (src / "workflows" / "plan.yaml").write_text("name: plan\nnodes:\n  - id: read\n    prompt: x\n")
+    run = {"workflow_name": "dynamous-community/archon-software-factory:plan",
+           "metadata": json.dumps({"dispatch": {"pack": "p", "pack_workflow": "plan"}})}
+    assert graph_from_source(run) is None                     # no captured source, no extra roots
+    g = graph_from_source(run, [src])
+    assert g and g["workflow"] == "dynamous-community/archon-software-factory:plan" and g["nodes"] == [
+        {"id": "read", "kind": "prompt"}]
