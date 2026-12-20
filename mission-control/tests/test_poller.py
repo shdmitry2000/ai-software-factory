@@ -242,6 +242,7 @@ def test_git_error_and_stale_problems(env):
 
 
 def test_projects_page_renders_rollups(env):
+    pytest.importorskip("fastapi")
     from fastapi.testclient import TestClient
 
     from mission_control.console.app import create_app

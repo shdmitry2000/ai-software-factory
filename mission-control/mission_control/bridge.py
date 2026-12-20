@@ -30,7 +30,7 @@ class Bridge:
         self.engine, self.bus, self.store = engine, bus, store
         self.name, self.topic, self.heartbeat_s, self.batch = name, topic, heartbeat_s, batch
         self.cursor = (store.get(ENGINES, name) or {}).get("bridge_cursor", "")
-        self._last_beat = 0.0
+        self._last_beat: float | None = None          # the first beat is always due
         self.published = self.dropped = 0
 
     def step(self) -> int:
@@ -57,7 +57,7 @@ class Bridge:
     def beat(self, *, force: bool = False) -> bool:
         """Publish a heartbeat when one is due; returns True if it did."""
         now = time.monotonic()
-        if not force and now - self._last_beat < self.heartbeat_s:
+        if not force and self._last_beat is not None and now - self._last_beat < self.heartbeat_s:
             return False
         hb = self.engine.heartbeat()
         hb["data"]["bridge_cursor"] = self.cursor
