@@ -45,7 +45,7 @@ intake on, drain off; `member_issues` off; the settings PR (V2) opens after V1's
 
 | # | Step | Done when | |
 |---|---|---|---|
-| V1 | Halt the old engine on factory-1; install Archon ≥0.20.1 and the pack (`archon plugin add`, forge-github plugin), `ARCHON_HOME` on the VM; Claude and GitHub from the logins pushed to factory-1 | `archon doctor`, `archon forge check` pass | ☐ |
+| V1 | Halt the old engine on factory-1; install Archon ≥0.20.1 and the pack (`archon plugin add`, forge-github plugin), `ARCHON_HOME` on the VM; Claude and GitHub from the logins pushed to factory-1 | `archon doctor`, `archon forge check` pass | ✅ 2026-12-20: Archon v0.20.2 (release, checksum verified), provider claude (default), forge-github v0.20.2, pack v0.20.2 (97958297); `archon serve` on 127.0.0.1:3090; doctor all passed; forge check ok for all 22 operations (credential: gh auth token). Old Archon home kept at `/root/.archon-1cfb8fc5`; script `bin/gcp/install-pack-on-vm.sh` |
 | V2 | Pack settings for the converter by PR: `.archon/packs/dynamous-community.archon-software-factory.yaml`, `.archon/config.yaml` (`worktree.baseBranch: main`), product policy pointing at MISSION.md + journeys, review policy from the compliance rules; remove our `factory/` files (holdouts stay) | PR merged by the owner | ☐ |
 | V3 | Bindings and wake loop on factory-1 (`archon pack bindings … --apply`, `workflow wake` as a system service) | `archon trigger check` passes; the wake loop survives a restart | ☐ |
 | V4 | Bridge for Archon 0.20: runs, stages and asks reach Firestore | an ordered issue's stages show on the Runs screen | ☐ |
