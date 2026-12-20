@@ -39,6 +39,10 @@ Owner decisions (2026-12-20):
 | Holdouts | **decide later**; files stay untouched in the converter (the pack has no hidden-scenario check) |
 | Deploy/staging laps | **later**, as their own job (the pack's "host" means the forge's CI and reviews, not deployment) |
 
+Pack setup (owner, 2026-12-20): models **Claude only** (`.pack/models/claude-only.yaml`);
+`land_gate: shadow` (**asks before every merge**); **labellers: the owner only**; label
+intake on, drain off; `member_issues` off; the settings PR (V2) opens after V1's checks pass.
+
 | # | Step | Done when | |
 |---|---|---|---|
 | V1 | Halt the old engine on factory-1; install Archon ≥0.20.1 and the pack (`archon plugin add`, forge-github plugin), `ARCHON_HOME` on the VM; Claude and GitHub from the logins pushed to factory-1 | `archon doctor`, `archon forge check` pass | ☐ |
