@@ -9,9 +9,9 @@ Status: 2026-11-21. UI-0 to UI-3 done and live on factory-1 (`bin/gcp/console.sh
 Data and events: [mission-control-design.md](mission-control-design.md). Build steps
 are below and mirrored in [mission-control-plan.md](mission-control-plan.md) (Stage F).
 
-Design canvas for the next screens (2026-12-20): V5 asks, answer an ask, settings by
-PR and hold; UI-4 run detail; UI-5 workflows and node conversation; UI-6 memories and
-prompts: <https://claude.ai/artifact/Hkiy7Lw9uX3WfYsPwRB7QW> (private to the owner
+Design canvas for the next screens (2026-12-20): Flow, the new home (UI-7); V5 asks,
+answer an ask, settings by PR and hold; UI-4 run detail; UI-5 workflows and node
+conversation; UI-6 memories and prompts: <https://claude.ai/artifact/Hkiy7Lw9uX3WfYsPwRB7QW> (private to the owner
 until shared).
 
 ## 1. Goals
@@ -77,7 +77,7 @@ outgrow htmx. The API is designed first either way (OpenAPI in `mission-control/
 
 ```
  ┌───────────────────────────────────────────────────────────────────────────┐
- │ Factory console    [Overview] Projects  Agents  Hosts  Deploy  Chains     │
+ │ Factory console    [Flow] Projects  Agents  Hosts  Deploy  Chains         │
  │                     Runs  Workflows  Compliance  Problems  Memories       │
  │                     Prompts  Audit                                        │
  │                                         operator: owner@…  ● live  ⏸ halt │
@@ -86,7 +86,8 @@ outgrow htmx. The API is designed first either way (OpenAPI in `mission-control/
 
 | Screen | Answers | Reads | Actions | Stage |
 |---|---|---|---|---|
-| **Overview** | is everything healthy right now | rollups of all collections | halt all | UI-1 |
+| **Flow** (home, replaces Overview) | who is working on what, what arrived and who took it, what waits and on whom, for how long | `workitems`, `pullrequests`, `runs`, `agents` heartbeats, asks, trigger claims, subscription backlog | answer an ask, hand an unclaimed item to an agent, hold | UI-7 |
+| ~~Overview~~ | is everything healthy right now | rollups of all collections | halt all | UI-1; folded into Flow's summary line by UI-7 |
 | **Projects** | each product: open PRs, last lap, problems, compliance, git freshness | `products`, `compliance`, `problems` | edit settings (base branch, compliance mode, rules label, cap) | UI-1 / UI-2 |
 | **Project detail** | PRs with laps and reports; settings history | `products/{p}`, `work_items`, `compliance` | rerun, approve merge | UI-2 / UI-4 |
 | **Agents** | every running instance: host, state, current work, model, LLM method, spend | `agents` | drain | UI-1 / UI-3 |
@@ -104,7 +105,38 @@ outgrow htmx. The API is designed first either way (OpenAPI in `mission-control/
 
 ## 5. Screens (wireframes)
 
-### Overview
+### Flow (new home, replaces Overview)
+
+The Overview answered "is it healthy" but not "who works on what, what came in, what
+waits on whom". Flow is organised by work item, not by collection. Canvas: see the link
+at the top (artboard "New home · Flow").
+
+```
+ On you 2 · Waiting 4 · Working 2 items, 4 agents · Arrived 2 (1 unclaimed) · Done 5 · Problems 0
+ ┌ Arrived ─────────┐ ┌ Waiting ──────────────┐ ┌ Working ─────────────┐ ┌ Done today ──────┐
+ │ issue #26   1 m  │ │ [on you] PR #22  38 m │ │ #21 → PR #22   12 m  │ │ merged PR #19    │
+ │ → intake, picked │ │  land? [Answer]       │ │ ■■■■□ review 4/5     │ │ report PR #22    │
+ │ PR #27     47 m  │ │ [on you] #24      6 m │ │ reviewer-a, -b       │ │ failed 7a01c4 →  │
+ │ UNCLAIMED: no    │ │ [on CI]  PR #23   4 m │ │ now: Read test_…     │ │   rerun 8f3c21   │
+ │ trigger matched  │ │ [on an agent] #25 9 m │ │ PR #23 compliance-1  │ │                  │
+ └──────────────────┘ └───────────────────────┘ └──────────────────────┘ └──────────────────┘
+ Agents (last 2 h)          10:15        10:45        11:15        11:45     now
+ reviewer-a  working #21    ░░░░░░░░░░░░░███#19███░░░░░░░░░░░░░░░░░░░░░███#21███
+ builder     idle 12 m      ██#19 build██░░░░░░░✕░█████#21 build (rerun)█████░░░░
+ planner     on you 6 m     ░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░███#24███▒▒
+ compliance-1 queue 1       ░░░░██░░░░░░░░░░░░░░░██░░░░░░░░░░░░░░░░░░░░░░░░░█
+ Services: wake loop ● next 9 s · git poller ● 40 s · bridge ● 12 s · writer ● 3 s
+```
+
+- Every card carries its age; amber after 15 m, red after 1 h (a setting). "On you"
+  cards sort first.
+- Waiting always names a reason: **on you** (an ask), **on CI**, **on an agent**
+  (queue position), **held**. Nothing waits without one; a card with no reason and no
+  activity is a problem.
+- Arrived shows which trigger fired and which agent took the event; an event nobody
+  took is **unclaimed**.
+
+### Overview (UI-1; replaced by Flow)
 
 ```
  ┌ Health ──────────────────────────────────────────────────────────────────┐
@@ -278,6 +310,19 @@ and tests call.
 | UI-3.7 ✅ | Chains graph from component files, event counts per edge | the compliance chain shows with today's counts |
 | UI-3.8 ◐ | Restore all (after the sweep) | weekend drill passes with one click |
 
+### UI-7 Flow: the new home (after V5)
+
+Named UI-7, built before UI-4: it needs V4's stages and V5's asks, nothing from H.
+
+| # | Step | Done when |
+|---|---|---|
+| UI-7.1 | Triggers record which deployment took each event (`trigger.claimed`); an event no one takes within 5 min is unclaimed | a PR that no trigger matches shows as unclaimed |
+| UI-7.2 | Queue backlog per trigger subscription (Pub/Sub undelivered count) on the deployment | two queued events show "1 ahead" on the second card |
+| UI-7.3 | Work item state and waiting reason derived on read in `console/views.py`: arrived, waiting (on you, on CI, on an agent, held), working, done today, each with its age | unit test per state and reason from fixture events |
+| UI-7.4 | Flow board and summary line at `/`, live over SSE; Overview's tiles fold into the summary line; nav says Flow | answering an ask moves its card from Waiting to Working within 2 s |
+| UI-7.5 | Agent timeline: 2 h of segments from heartbeats with current work; services line (wake loop, poller, bridge, writer) | a build that ran 10:15–10:40 shows as one bar |
+| UI-7.6 | Age limits as a setting; a card waiting over the red limit opens a problem through the F7 rules | an ask left unanswered for 1 h opens a problem and an alert |
+
 ### UI-4 Live runs (Stage H)
 
 | # | Step | Done when |
@@ -307,7 +352,8 @@ and tests call.
 ```
  R1–R2 (compliance agent as a container on factory-1) → OC2–OC4
    → UI-0 → UI-1 (+ Q1–Q5 data) → UI-2 (+ N1 settings, M1)
-   → R3–R9 + UI-3 (hosts, deploy, chains) → H + UI-4 → S + UI-5
+   → R3–R9 + UI-3 (hosts, deploy, chains)
+   → V1–V5 (new engine, asks) + UI-7 (Flow) → H + UI-4 → S + UI-5
    → I/U/T + UI-6 → E (first real lap)
 ```
 
