@@ -28,7 +28,7 @@ fi
 mkdir -p /root/.archon && touch /root/.archon/.factory-v
 
 say "Archon $ARCHON_VERSION"
-have=$(/usr/local/bin/archon --version 2>/dev/null | grep -oE 'v?[0-9]+\.[0-9]+\.[0-9]+' | head -1 || true)
+have=$(/usr/local/bin/archon --version 2>/dev/null || true); have=$(printf "%s" "$have" | grep -oE "v?[0-9]+\.[0-9]+\.[0-9]+" | head -1 || true)
 if [ "v${have#v}" != "$ARCHON_VERSION" ]; then
   tmp=$(mktemp -d)
   base=https://github.com/coleam00/Archon/releases/download/$ARCHON_VERSION
@@ -40,13 +40,14 @@ if [ "v${have#v}" != "$ARCHON_VERSION" ]; then
   install -m 755 "$tmp/archon-linux-x64" /usr/local/bin/archon
   rm -rf "$tmp"
 fi
-archon --version | head -1
+v=$(archon --version 2>&1 || true); echo "${v%%$'\n'*}"
 
 say "provider, forge plugin, pack"
 archon provider add claude
 archon ai default claude
-archon plugin list 2>/dev/null | grep -q 'forge-github' || archon plugin add "coleam00/Archon/plugins/forge-github@$ARCHON_VERSION"
-if archon plugin list 2>/dev/null | grep -q 'archon-software-factory'; then
+plugins=$(archon plugin list 2>&1 || true)
+case $plugins in *forge-github*) ;; *) archon plugin add "coleam00/Archon/plugins/forge-github@$ARCHON_VERSION";; esac
+if [[ $plugins == *archon-software-factory* ]]; then
   archon plugin update "dynamous-community/archon-software-factory@$PACK_REF"
 else
   archon plugin add "dynamous-community/archon-software-factory@$PACK_REF"
