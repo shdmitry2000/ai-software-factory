@@ -42,13 +42,13 @@ HERE = Path(__file__).resolve().parent
 
 # Screens of docs/console-ui-plan.md §4, in nav order: (path, label, stage that builds it)
 SCREENS = [
-    ("", "Overview", "UI-0"), ("projects", "Projects", "UI-1"), ("agents", "Agents", "UI-1"),
+    ("", "Flow", "UI-7"), ("projects", "Projects", "UI-1"), ("agents", "Agents", "UI-1"),
     ("hosts", "Hosts", "UI-3"), ("deploy", "Deploy", "UI-3"), ("chains", "Chains", "UI-3"),
     ("runs", "Runs", "UI-1"), ("workflows", "Workflows", "UI-5"), ("compliance", "Compliance", "UI-1"),
     ("problems", "Problems", "UI-1"), ("memories", "Memories", "UI-6"), ("prompts", "Prompts", "UI-6"),
     ("audit", "Audit", "UI-2"),
 ]
-BUILT = {"UI-0", "UI-1", "UI-2", "UI-3"}
+BUILT = {"UI-0", "UI-1", "UI-2", "UI-3", "UI-7"}
 LOCAL_HOSTS = ("localhost", "127.0.0.1", "::1", "console")
 OPEN_PATHS = ("/api/health", "/static/")
 
@@ -120,12 +120,14 @@ def create_app(store: StateStore, *, resolve: Callable[[tuple | None], Operator 
                  "source": r.get("factoryengine", ""), "ago": views.ago(r.get("received_at") or r.get("time"), at)}
                 for r in rows]
 
-    def data_overview(q: dict) -> dict:
-        at = views.now()
-        probs = views.problems(store, at)
-        return {"engines": views.engines(store, at), "agents": views.agents(store, at),
-                "deployments": views.deployments(store, at), "commands": views.commands(store, at),
-                "needs": [p for p in probs if p.severity != "info" and not p.acked_by], "events": recent()}
+    def data_flow(q: dict) -> dict:
+        f = views.flow(store, views.now(), pdir)
+        if q.get("product"):
+            f["columns"] = {k: [c for c in v if c["product"] == q["product"]] for k, v in f["columns"].items()}
+        f["columns"]["done"], more = f["columns"]["done"][:views.DONE_LIMIT], f["columns"]["done"][views.DONE_LIMIT:]
+        f["done_more"] = len(more)
+        products = views.flow_products(store)
+        return {"flow": f, "q": q, "options": {"product": products}, "events": recent(8)}
 
     def data_agents(q: dict) -> dict:
         at = views.now()
@@ -175,10 +177,10 @@ def create_app(store: StateStore, *, resolve: Callable[[tuple | None], Operator 
         spec, err = load_spec()
         return {**views.chains(store, views.now(), spec, count=cached_count), "spec_error": err}
 
-    SCREEN_DATA = {"": data_overview, "agents": data_agents, "projects": data_projects,
+    SCREEN_DATA = {"": data_flow, "agents": data_agents, "projects": data_projects,
                    "compliance": data_compliance, "runs": data_runs, "problems": data_problems,
                    "audit": data_audit, "hosts": data_hosts, "deploy": data_deploy, "chains": data_chains}
-    FILTERS = {"compliance": ("product", "status"), "runs": ("status", "product", "workflow"),
+    FILTERS = {"": ("product",), "compliance": ("product", "status"), "runs": ("status", "product", "workflow"),
                "audit": ("who", "action", "status")}
 
     def ctx(request: Request, active: str, **kw) -> dict:
@@ -193,22 +195,22 @@ def create_app(store: StateStore, *, resolve: Callable[[tuple | None], Operator 
             q = query_of(request, screen)
             data = await asyncio.to_thread(SCREEN_DATA[screen], q)
             qs = urlencode({k: v for k, v in q.items() if v})
-            frag = f"/fragments/{screen or 'overview'}" + (f"?{qs}" if qs else "")
+            frag = f"/fragments/{screen or 'flow'}" + (f"?{qs}" if qs else "")
             return templates.TemplateResponse(request, "screen.html",
                                               ctx(request, screen, label=label, frag=frag,
-                                                  body=f"_{screen or 'overview'}.html", **data))
+                                                  body=f"_{screen or 'flow'}.html", **data))
         return page
 
     def screen_fragment(screen: str):
         async def fragment(request: Request):
             data = await asyncio.to_thread(SCREEN_DATA[screen], query_of(request, screen))
-            return templates.TemplateResponse(request, f"_{screen or 'overview'}.html", ctx(request, screen, **data))
+            return templates.TemplateResponse(request, f"_{screen or 'flow'}.html", ctx(request, screen, **data))
         return fragment
 
     for path, label, stage in SCREENS:
         if path in SCREEN_DATA:
             app.add_api_route(f"/{path}", screen_page(path, label), methods=["GET"], response_class=HTMLResponse)
-            app.add_api_route(f"/fragments/{path or 'overview'}", screen_fragment(path), methods=["GET"],
+            app.add_api_route(f"/fragments/{path or 'flow'}", screen_fragment(path), methods=["GET"],
                               response_class=HTMLResponse)
         else:
             def make(path=path, label=label, stage=stage):
@@ -412,11 +414,11 @@ def create_app(store: StateStore, *, resolve: Callable[[tuple | None], Operator 
         op: Operator = request.state.operator
         return {"name": op.name, "uid": op.uid, "how": op.how, "groups": list(op.groups)}
 
-    @app.get("/api/overview")
-    async def api_overview():
-        d = await asyncio.to_thread(data_overview, {})
-        d["needs"] = [p.__dict__ for p in d["needs"]]
-        return d
+    @app.get("/api/flow")
+    async def api_flow():
+        f = await asyncio.to_thread(views.flow, store, views.now(), pdir)
+        f["needs"] = [p.__dict__ for p in f["needs"]]
+        return f
 
     @app.get("/api/problems")
     async def api_problems():
