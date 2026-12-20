@@ -27,8 +27,8 @@ def _seed(store) -> None:
     def t(s):
         return (now - timedelta(seconds=s)).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
     store.upsert("engines", "factory-1", {"engine": "factory-1", "last_heartbeat": t(20), "halted": False})
-    store.upsert("agents", "compliance-1-local", {"agent_id": "compliance-1-local", "state": "idle",
-                 "model": "claude-haiku-5-5", "last_heartbeat": t(35)})
+    store.upsert("agents", "compliance-1-local", {"agent_id": "compliance-1-local", "state": "idle", "kind": "compliance",
+                 "model": "claude-haiku-5-5", "last_heartbeat": t(35), "products": ["file-to-markdown-convertor"]})
     store.upsert("deployments", "compliance@local", {"deployment": "compliance@local", "state": "running",
                  "digest": "sha256:d566817f18438c724c5f", "last_action": "deployment.apply", "last_ok": True})
     store.upsert("hosts", "local", {"host": "local", "kind": "local", "state": "healthy", "last_heartbeat": t(25),
@@ -74,7 +74,23 @@ def _seed_git(store, t) -> None:
     git.set_checks(repo, "b2" * 20, [GitCheck("1", "test", "completed", "success", completed_at=z(500)),
                                      GitCheck("2", "lint", "completed", "failure", completed_at=z(480))])
     git.put_issue(repo, GitIssue(14, "Tables in PDFs lose their columns", "open", ("bug", "factory"), created_at=z(86400)))
+    git.put_issue(repo, GitIssue(16, "PPTX speaker notes", "open", ("factory",), created_at=z(90)))
+    git.put_issue(repo, GitIssue(17, "Plan without acceptance criteria?", "open", ("factory",), created_at=z(1500)))
+    git.put_issue(repo, GitIssue(18, "Handle password-protected PDFs", "open", (), created_at=z(2400)))
     Poller(git, Projector(), store, products_dir=ROOT / "products", engine="factory-1").step()
+    # runs as the engine's bridge reports them: #14 building, #17 waiting for an approval
+    from mission_control.poller import work_item_id
+    p = "file-to-markdown-convertor"
+    store.upsert("runs", "demo-run-14", {"run": "demo-run-14", "workflow": "sf-build", "product": p, "status": "running",
+                 "work_item": work_item_id("github", repo, 14), "started_at": t(780), "last_event_at": t(15)})
+    store.upsert("nodes", "demo-run-14:build", {"run": "demo-run-14", "node": "build", "status": "running",
+                 "agent": "builder", "started_at": t(520)})
+    store.upsert("runs", "demo-run-17", {"run": "demo-run-17", "workflow": "sf-plan", "product": p, "status": "paused",
+                 "waiting_for": "approval", "work_item": work_item_id("github", repo, 17), "started_at": t(1400),
+                 "last_event_at": t(1100)})
+    store.upsert("runs", "demo-run-12", {"run": "demo-run-12", "workflow": "sf-build", "product": p, "status": "completed",
+                 "started_at": t(5400), "ended_at": t(2700), "duration_ms": 2700000})
+    store.update("engines", "factory-1", lambda d: {**d, "slots": {"total": 2, "busy": 1}})
 
 
 def main(argv: list[str] | None = None) -> int:

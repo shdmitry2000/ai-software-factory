@@ -1,0 +1,76 @@
+{% from "_macros.html" import filters %}
+{% set f = flow %}{% set n = f.counts %}
+<div class="flow-sum">
+  <a href="#col-waiting" class="{{ 'onyou' if n.on_you else 'muted' }}">On you {{ n.on_you }}</a><span class="sep">·</span>
+  <span>Waiting {{ n.waiting }}</span><span class="sep">·</span>
+  <span>Working {{ n.working }}{% if n.agents_busy %} ({{ n.agents_busy }} agent{{ 's' if n.agents_busy != 1 }}){% endif %}</span><span class="sep">·</span>
+  <span>Arrived {{ n.arrived }}{% if n.unclaimed %} <span class="chip bad">{{ n.unclaimed }} unclaimed</span>{% endif %}</span><span class="sep">·</span>
+  <span>Done today {{ n.done }}</span><span class="sep">·</span>
+  <a href="/problems" class="{{ 'bad' if n.problems else 'okc' }}">Problems {{ n.problems }}</a>
+  <span class="spacer"></span>
+  <span class="muted small">age: <span class="okc">under 15 m</span> · <span class="warnc">15 m–1 h</span> · <span class="bad">over 1 h</span></span>
+</div>
+{% if f.needs %}
+<ul class="needs flow-needs">{% for p in f.needs %}<li class="{{ p.severity }}"><a href="{{ p.link or '/problems' }}">{{ p.title }}</a> <span class="muted">{{ p.detail }}</span></li>{% endfor %}</ul>
+{% endif %}
+{% if options.product|length > 1 %}{{ filters('', q, options) }}{% endif %}
+
+{% macro card(c) -%}
+<article class="fcard{% if c.on_you %} onyou{% endif %}{% if c.tone == 'bad' and c.column != 'done' %} badline{% endif %}">
+  <div class="row">
+    {% if c.reason and c.column == 'waiting' %}<span class="chip reason{{ ' you' if c.on_you }}">{{ c.reason_label }}</span>{% endif %}
+    {% if c.reason == 'unclaimed' %}<span class="chip bad">unclaimed</span>{% endif %}
+    {% if c.column == 'done' %}<span class="chip {{ c.tone }}">{{ c.reason }}</span>{% endif %}
+    <span class="mono">{{ {'issue': 'issue #', 'pr': 'PR #', 'run': 'run ', 'report': 'PR #'}[c.kind] }}{{ c.number }}</span>
+    <span class="spacer"></span>
+    {% if c.column == 'done' %}<span class="muted small">{{ c.age }} ago</span>{% else %}<span class="chip {{ c.tone }}" title="since {{ c.since }}">{{ c.age }}</span>{% endif %}
+  </div>
+  {% if c.title %}<div class="ftitle">{% if c.url %}<a href="{{ c.url }}" target="_blank" rel="noopener">{{ c.title }}</a>{% else %}{{ c.title }}{% endif %}</div>{% endif %}
+  {% if c.stage %}<div class="small">{{ c.stage }}{% if c.who %} · <b>{{ c.who }}</b>{% endif %}</div>{% endif %}
+  {% if c.detail %}<div class="muted small">{{ c.detail }}</div>{% endif %}
+  {% if c.product and options.product|length > 1 %}<div class="muted small">{{ c.product }}</div>{% endif %}
+  {% if c.link %}<a class="small" href="{{ c.link }}">{{ 'Answer' if c.reason == 'approval' else 'Open' }}</a>{% endif %}
+</article>
+{%- endmacro %}
+
+<div class="flow">
+  {% for key, title in [('arrived', 'Arrived'), ('waiting', 'Waiting'), ('working', 'Working'), ('done', 'Done today')] %}
+  <section class="fcol" id="col-{{ key }}" aria-labelledby="h-{{ key }}">
+    <h2 id="h-{{ key }}">{{ title }} <span class="muted">{{ f.columns[key]|length }}</span></h2>
+    {% for c in f.columns[key] %}{{ card(c) }}{% else %}<p class="muted small">{{ {'arrived': 'Nothing new.', 'waiting': 'Nothing is waiting.', 'working': 'Nobody is working right now.', 'done': 'Nothing finished yet today.'}[key] }}</p>{% endfor %}
+    {% if key == 'arrived' and n.older_untaken %}<p class="muted small"><a href="/projects">{{ n.older_untaken }} older open issue{{ 's' if n.older_untaken != 1 }}</a> nobody took.</p>{% endif %}
+    {% if key == 'done' and f.done_more %}<p class="muted small">and {{ f.done_more }} more: <a href="/runs">Runs</a>, <a href="/compliance">Compliance</a></p>{% endif %}
+  </section>
+  {% endfor %}
+</div>
+
+<section class="card">
+  <h2>Agents</h2>
+  <div class="scroll"><table class="compact">
+    <thead><tr><th>Agent</th><th>State</th><th>Now</th><th>Model</th><th>Products</th><th>Heartbeat</th></tr></thead>
+    <tbody>
+    {% for a in f.agents %}
+      <tr><td><b>{{ a.name }}</b> <span class="muted small">{{ a.kind }}</span></td>
+        <td><span class="chip {{ 'good' if a.state == 'working' else 'bad' if a.state == 'silent' else 'warn' if a.state in ('held', 'draining') else '' }}">{{ a.state }}</span></td>
+        <td>{{ a.now }}</td><td class="muted">{{ a.model }}</td><td class="muted">{{ a.where }}</td><td class="muted nowrap">{{ a.ago }}</td></tr>
+    {% else %}<tr><td colspan="6" class="muted">No engine or agent has reported.</td></tr>{% endfor %}
+    </tbody>
+  </table></div>
+  {% if f.services %}
+  <div class="row services"><span class="muted">Services:</span>
+    {% for s in f.services %}<span><span class="dot {{ 'on' if s.ok else 'off' }}"></span> {{ s.name }} <span class="muted">{{ s.ago }}</span></span>{% endfor %}
+  </div>
+  {% endif %}
+</section>
+
+<details class="card">
+  <summary><h2 style="display:inline">Recent events</h2></summary>
+  <div class="scroll"><table class="compact">
+    <thead><tr><th>When</th><th>Type</th><th>Subject</th><th>Source</th></tr></thead>
+    <tbody>
+    {% for e in events %}
+      <tr><td class="muted nowrap">{{ e.ago }}</td><td class="mono">{{ e.type }}</td><td class="mono">{{ e.subject }}</td><td class="muted">{{ e.source }}</td></tr>
+    {% else %}<tr><td colspan="4" class="muted">No events stored yet.</td></tr>{% endfor %}
+    </tbody>
+  </table></div>
+</details>

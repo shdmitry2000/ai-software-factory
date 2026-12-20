@@ -94,3 +94,20 @@ figure.chain svg { width:100%; height:auto; max-width: 900px; color: var(--muted
 .chain .count { font: 11px var(--sans); fill: var(--fg); }
 .chain .colhead { font: 600 11px var(--sans); fill: var(--muted); text-transform: uppercase; letter-spacing:.06em; }
 .cardhead .spacer { flex:1; }
+/* Flow (UI-7) */
+.small { font-size:12.5px; }
+.okc { color:var(--good); } .warnc { color:var(--warn); }
+.flow-sum { display:flex; align-items:center; gap:8px; flex-wrap:wrap; background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:8px 12px; margin-bottom:12px; font-size:13px; }
+.flow-sum .sep { color:var(--muted); } .flow-sum a { text-decoration:none; } .flow-sum a.onyou { font-weight:600; color:var(--warn); }
+.flow-sum a.bad { color:var(--bad); font-weight:600; } .flow-sum a.muted { color:var(--muted); }
+.flow-needs { margin:0 0 12px; }
+.flow { display:grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap:12px; align-items:start; margin-bottom:14px; }
+.fcol { background:var(--line); background:color-mix(in srgb, var(--line) 55%, var(--bg)); border-radius:8px; padding:10px; display:flex; flex-direction:column; gap:8px; min-width:0; }
+.fcol h2 { margin:0 0 2px; color:var(--fg); }
+.fcard { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:9px 11px; min-width:0; }
+.fcard .row { padding:0; gap:6px; } .fcard .spacer { flex:1; }
+.fcard.onyou { border:2px solid var(--warn); } .fcard.badline { border-color:var(--bad); }
+.fcard .ftitle { font-weight:600; margin:3px 0 2px; overflow-wrap:anywhere; } .fcard .ftitle a { color:var(--fg); text-decoration:none; }
+.chip.reason.you { background:var(--warn); color:var(--panel); border-color:var(--warn); }
+.services { margin-top:10px; padding-top:10px; border-top:1px solid var(--line); gap:16px; font-size:12.5px; }
+.services .dot { display:inline-block; width:8px; height:8px; }
