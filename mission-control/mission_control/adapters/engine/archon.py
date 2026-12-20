@@ -51,14 +51,17 @@ TYPES = {
     "node_suspended": "node.suspended",
 }
 FAILURE_CLASSES = {"fatal", "transient", "unknown", "timeout", "exec_failed", "output_contract",
-                   "max_iterations", "child_failed", "cancelled", "config", "infrastructure"}
+                   "max_iterations", "child_failed", "cancelled", "config", "infrastructure",
+                   "schema_unmet", "outcome_unknown"}
 
 GraphLoader = Callable[[dict], "dict | None"]
 
 
 def _iso(created_at: str) -> str:
-    """Archon's 'YYYY-MM-DD HH:MM:SS' (UTC) → RFC 3339."""
-    return datetime.strptime(created_at, "%Y-%m-%d %H:%M:%S").replace(tzinfo=timezone.utc).isoformat().replace("+00:00", "Z")
+    """Archon's 'YYYY-MM-DD HH:MM:SS' or, from 0.20, 'YYYY-MM-DD HH:MM:SS.mmm' (UTC) → RFC 3339."""
+    fmt = "%Y-%m-%d %H:%M:%S.%f" if "." in created_at else "%Y-%m-%d %H:%M:%S"
+    t = datetime.strptime(created_at, fmt).replace(tzinfo=timezone.utc)
+    return t.isoformat(timespec="milliseconds" if t.microsecond else "seconds").replace("+00:00", "Z")
 
 
 def _plus_ms(iso: str, ms: int) -> str:
@@ -120,7 +123,8 @@ def _node_data(etype: str, data: dict, run: dict) -> dict:
         if isinstance(spend.get("value"), int):
             out["tokens"] = spend["value"]
     elif etype == "node_failed":
-        fc = str(data.get("failureClass") or data.get("failure_class") or "unknown")
+        # Archon stores it as failure_kind (both at the old pin and in 0.20)
+        fc = str(data.get("failure_kind") or data.get("failureClass") or data.get("failure_class") or "unknown")
         out["failure_class"] = fc if fc in FAILURE_CLASSES else "unknown"
         if data.get("error"):
             out["summary"] = str(data["error"])[:2000]
@@ -144,7 +148,9 @@ def _run_data(etype: str, data: dict, run: dict) -> dict:
             out["outcome"] = outcome
     elif etype == "workflow_failed":
         rec = data.get("terminal_record") or {}
-        fc = str(data.get("failure_class") or rec.get("failure_class") or "unknown")
+        first = next((n for n in rec.get("nodes") or [] if isinstance(n, dict)
+                      and (n.get("id") or n.get("node_id")) == rec.get("first_failed_node")), {})
+        fc = str(data.get("failure_class") or rec.get("failure_class") or first.get("failure_kind") or "unknown")
         out["failure_class"] = fc if fc in FAILURE_CLASSES else "unknown"
         if rec.get("first_failed_node"):
             out["failed_node"] = str(rec["first_failed_node"])
@@ -251,7 +257,7 @@ class ArchonEngine:
         busy = 0
         if self.db.exists():
             with self._connect() as con:
-                busy = con.execute(f"select count(*) from {RUNS} where status in ('running','pending')").fetchone()[0]
+                busy = con.execute(f"select count(*) from {RUNS} where status in ('running','pending','paused')").fetchone()[0]
         halted = paused = False
         if self.app_dir is not None:
             halted = (self.app_dir / ".factory" / "STOP").exists()

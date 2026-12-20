@@ -110,3 +110,33 @@ def test_engine_reads_with_a_cursor(tmp_path):
 def test_heartbeat_is_valid(tmp_path):
     hb = ArchonEngine(str(_db(tmp_path)), engine="factory-1", pin="1cfb8fc5").heartbeat()
     assert validate(hb) == [] and hb["data"]["slots"] == {"total": 1, "busy": 0}
+
+
+# ---------------------------------------------------------------------- Archon 0.20 (Stage V4)
+def _rows_020(fail_node=True):
+    """The probe run as Archon 0.20 writes it: times with milliseconds, failures as failure_kind."""
+    rows = [dict(r) for r in ROWS]
+    for r in rows:
+        r["created_at"] = r["created_at"] + ".125"
+    if fail_node:
+        last = rows[-1]
+        run = last["workflow_run_id"]
+        rows[-1] = {**last, "event_type": "node_failed", "data": json.dumps(
+            {"node": {"id": "merge-gate"}, "failure_kind": "schema_unmet", "error": "verdict missing"})}
+        rows.append({**last, "id": last["id"] + "-f", "event_type": "workflow_failed", "data": json.dumps(
+            {"terminal_record": {"outcome": "failed", "first_failed_node": "merge-gate",
+                                 "nodes": [{"id": "merge-gate", "failure_kind": "schema_unmet"}]}}),
+                     "workflow_run_id": run})
+    return rows
+
+
+def test_archon_020_times_and_failure_kinds():
+    events, skipped = to_events(RUNS, _rows_020(), engine="factory-1", product="file-to-markdown-convertor",
+                                graph_loader=lambda run: GRAPH)
+    assert {e["id"]: validate(e) for e in events if validate(e)} == {}
+    assert all(".125Z" in e["time"] or e["type"] == "dev.factory.graph.declared" or "." in e["time"]
+               for e in events)
+    failed = [e for e in events if e["type"] == "dev.factory.node.failed"][0]["data"]
+    assert failed["failure_class"] == "schema_unmet" and failed["summary"] == "verdict missing"
+    run_failed = [e for e in events if e["type"] == "dev.factory.run.failed"][0]["data"]
+    assert run_failed["failure_class"] == "schema_unmet" and run_failed["failed_node"] == "merge-gate"

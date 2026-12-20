@@ -38,7 +38,9 @@
         "child_failed",
         "cancelled",
         "config",
-        "infrastructure"
+        "infrastructure",
+        "schema_unmet",
+        "outcome_unknown"
       ]
     },
     "run_ref": {
