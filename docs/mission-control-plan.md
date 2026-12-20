@@ -15,7 +15,41 @@ chains, all from the console) → H + UI-4 (live runs) → **S** + UI-5
 (first real lap on the converter) → G, J, K, L. Letters are names, not order; each
 step's check must pass before the next starts.
 
+**Changed 2026-12-20: Stage V comes first.** The engine moves to the
+[dynamous-community/archon-software-factory](https://github.com/dynamous-community/archon-software-factory)
+pack on Archon 0.20.x, first on factory-1, then on GKE (V7–V9). Stage E's lap and our
+`template/factory` engine glue are replaced by it; mission control stays as the layer
+around the engine (history that survives the sweep, problems and alerts, console, hosts).
+
 Architecture: [architecture.md](architecture.md). Console: [console-ui-plan.md](console-ui-plan.md).
+
+## Stage V — New engine: the archon-software-factory pack (factory-1, then GKE)
+
+Owner decisions (2026-12-20):
+
+| Component | Decision |
+|---|---|
+| `template/factory/` (consumer.py, scheduled laps, trigger.json, gate.json), `bin/factory.py init/doctor`, the Archon pin, STOP/PAUSE files, our merge gate | **retire**: the pack's stages, bindings, wake loop, landgate and asks; `archon hold`; Archon's own doctor / forge check / trigger check |
+| `.factory/base_branch` (N1 engine side) | **replace** by the pack's `.archon/config.yaml` `worktree.baseBranch` (and `land_on`); the console's base-branch setting opens a PR on it |
+| Writer, Firestore history, F7 problem rules and alerts, console, hosts and deployments (R), rebuild and logins | **keep**: Archon's DB lives on a disk the weekend sweep deletes; Firestore is the history that survives |
+| Bridge | **adapt** to Archon 0.20's database; add the pack's asks |
+| Command handler | **adapt**: halt/unhalt → `archon hold`; base branch → PR on the pack's settings |
+| Compliance agent + triggers (R6) | **keep** as an independent advisory second opinion; its rules also seed the pack's `review_policy`; retire later if the pack's review is enough |
+| Git poller (Q) | **keep** (console PR view, triggers) |
+| Holdouts | **decide later**; files stay untouched in the converter (the pack has no hidden-scenario check) |
+| Deploy/staging laps | **later**, as their own job (the pack's "host" means the forge's CI and reviews, not deployment) |
+
+| # | Step | Done when | |
+|---|---|---|---|
+| V1 | Halt the old engine on factory-1; install Archon ≥0.20.1 and the pack (`archon plugin add`, forge-github plugin), `ARCHON_HOME` on the VM; Claude and GitHub from the logins pushed to factory-1 | `archon doctor`, `archon forge check` pass | ☐ |
+| V2 | Pack settings for the converter by PR: `.archon/packs/dynamous-community.archon-software-factory.yaml`, `.archon/config.yaml` (`worktree.baseBranch: main`), product policy pointing at MISSION.md + journeys, review policy from the compliance rules; remove our `factory/` files (holdouts stay) | PR merged by the owner | ☐ |
+| V3 | Bindings and wake loop on factory-1 (`archon pack bindings … --apply`, `workflow wake` as a system service) | `archon trigger check` passes; the wake loop survives a restart | ☐ |
+| V4 | Bridge for Archon 0.20: runs, stages and asks reach Firestore | an ordered issue's stages show on the Runs screen | ☐ |
+| V5 | Console: the pack's asks listed and answered (command → `archon workflow answer`), halt → `archon hold`, base branch → settings PR | answering an ask from the console moves the run on | ☐ |
+| V6 | First real work: the owner orders one converter issue | a PR merged after the owner's yes; visible in the console and in Firestore | ☐ |
+| V7 | Rebuild: `rebuild.sh` installs the new engine instead of `template/factory` | a post-sweep rebuild brings the engine back with its bindings | ☐ |
+| V8 | Engine on GKE: Archon + wake loop + bridge sidecar in one pod, `ARCHON_HOME` on a persistent disk, logins as secrets; an AgentRuntime `gke` adapter so the console deploys it | an ordered issue runs on GKE | ☐ |
+| V9 | GKE rebuild after the sweep (cluster, disk, secrets) from the console or `rebuild.sh` | Monday rebuild brings the GKE engine back | ☐ |
 
 ## Stage 0 — Ground already laid
 
